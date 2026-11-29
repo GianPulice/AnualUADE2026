@@ -65,8 +65,61 @@ public class HangingCloth : MonoBehaviour
     /// <summary>The simulation, once the cloth has been woken at least once. For tools and tests.</summary>
     public HangingClothSolver Solver => solver;
 
+    private const int MaxSceneryHits = 8;
+    private readonly RaycastHit[] sceneryHits = new RaycastHit[MaxSceneryHits];
+    private HangingClothSolver.Obstacle obstacle;
+
+    /// <summary>
+    /// Is something fixed in the way of a particle going from where it hangs to where it wants to be?
+    /// The nearest static, solid collider on the scenery layers along that path: not this curtain's
+    /// own, not triggers, not anything with a Rigidbody (bodies are the ClothPusher's business).
+    /// A path that starts inside a collider reports nothing (a ray does not hit the back of what it
+    /// starts in), so a curtain hung flush against a wall is never pushed out of it.
+    /// </summary>
+    private bool BlockedByScenery(Vector3 from, Vector3 to, out Vector3 allowed, out Vector3 normal)
+    {
+        allowed = to;
+        normal = Vector3.up;
+
+        Vector3 path = to - from;
+        float length = path.magnitude;
+        if (length < 1e-4f) return false;
+
+        Vector3 direction = path / length;
+        // Cast a little past the particle, so one already inside the margin (not yet through) is pulled back too.
+        float margin = config.SceneryMargin;
+        int count = Physics.RaycastNonAlloc(from, direction, sceneryHits, length + margin / 0.2f, config.SceneryMask,
+                                            QueryTriggerInteraction.Ignore);
+
+        float nearest = float.MaxValue;
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit hit = sceneryHits[i];
+            Collider collider = hit.collider;
+            if (collider == null || hit.distance >= nearest) continue;
+            if (hit.distance <= 0f) continue;   // Started inside it.
+            if (collider.attachedRigidbody != null) continue;
+            if (collider.transform.IsChildOf(transform)) continue;
+
+            nearest = hit.distance;
+            normal = hit.normal;
+        }
+
+        if (nearest == float.MaxValue) return false;
+
+        // The margin is metres off the SURFACE, not along the path: a path that skims the wall would
+        // otherwise stand almost on it. Capped (÷0.2) so a grazing path is not pulled back for metres.
+        float facing = Mathf.Max(-Vector3.Dot(direction, normal), 0.2f);
+        float stopAt = Mathf.Max(0f, nearest - margin / facing);
+        if (stopAt >= length) return false;   // Already short of the margin: nothing to hold back.
+
+        allowed = from + direction * stopAt;
+        return true;
+    }
+
     private void Awake()
     {
+        obstacle = BlockedByScenery;
         filter = GetComponent<MeshFilter>();
         meshRenderer = GetComponent<MeshRenderer>();
         sharedMesh = filter.sharedMesh;
@@ -130,7 +183,7 @@ public class HangingCloth : MonoBehaviour
         }
 
         CollectBodies();
-        solver.Tick(Time.deltaTime, config.SolverSettings, bodies);
+        solver.Tick(Time.deltaTime, config.SolverSettings, bodies, config.CollideWithScenery ? obstacle : null);
         WriteMesh();
 
         quietTime = bodies.Count == 0 && solver.IsAtRest ? quietTime + Time.deltaTime : 0f;

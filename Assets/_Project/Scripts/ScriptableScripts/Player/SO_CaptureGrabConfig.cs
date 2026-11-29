@@ -33,6 +33,24 @@ public class SO_CaptureGrabConfig : ScriptableObject
              "starts. Keep it under 0.6: that is when the hands close in E_KillPlayer.")]
     [SerializeField, Min(0f)] private float alignSeconds = 0.35f;
 
+    [Header("The hands find the player (29/11)")]
+    [Tooltip("The closest the two bodies are left. Between this and Pair Distance they are not moved " +
+             "apart: the Nemesis's wrists are aimed at where the player really is instead (arm IK on " +
+             "top of E_KillPlayer). Only a pair closer than this is spaced, and only up to it. Before " +
+             "29/11 every capture was slid out to Pair Distance, up to 1.1 m in 0.35 s. Measured on the " +
+             "rig while it holds: at 1.69 m the elbows bend 75-125 deg, 0.6-0.9 m ahead of the pivot; " +
+             "at 1.3 m 25-30 deg more and still ahead; at 1.0 m they reach the body's own line and " +
+             "closer they fold behind it.")]
+    [SerializeField, Min(0.1f)] private float minPairDistance = 1.2f;
+
+    [Tooltip("Seconds from the capture over which the wrists go from E_KillPlayer's own path to the " +
+             "one aimed at the player. Under 0.63, when the hands close, so they close on the player.")]
+    [SerializeField, Min(0.01f)] private float gripAimSeconds = 0.45f;
+
+    [Tooltip("The most the wrists are moved off the clip, in metres. Past it the hands stop short " +
+             "rather than fold the arms into the Nemesis's own chest.")]
+    [SerializeField, Min(0f)] private float maxGripShift = 1.0f;
+
     [Header("Clips")]
     [Tooltip("Animator state of the player's half of the grab. Added to PlayerController by " +
              "Tools > Player > Setup Capture Grab.")]
@@ -97,6 +115,9 @@ public class SO_CaptureGrabConfig : ScriptableObject
     public float PlayerYawOffset => playerYawOffset;
     public float GripStandoff => gripStandoff;
     public float AlignSeconds => alignSeconds;
+    public float MinPairDistance => Mathf.Min(minPairDistance, pairDistance);
+    public float GripAimSeconds => gripAimSeconds;
+    public float MaxGripShift => maxGripShift;
 
     /// <summary>How far in front of its pivot the Nemesis's wrists hold, in metres.</summary>
     public float GripReach => Mathf.Max(0f, pairDistance - gripStandoff);

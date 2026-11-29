@@ -40,6 +40,19 @@ public class SO_HangingClothConfig : ScriptableObject
     [Tooltip("Velocidad máxima de un punto de la tela, m/s. Otro seguro contra latigazos.")]
     [SerializeField, Range(1f, 15f)] private float maxSpeed = 6f;
 
+    [Header("Choque con el escenario")]
+    [Tooltip("La tela no atraviesa paredes ni objetos fijos: una partícula no pasa del primer collider " +
+             "que encuentra entre donde cuelga y donde quiere ir. Apagado = sólo la limita el alcance. " +
+             "Si alguna cortina se porta raro, es lo primero para probar apagado.")]
+    [SerializeField] private bool collideWithScenery = true;
+
+    [Tooltip("Capas que cuentan como escenario. Los jugadores, el Nemesis y todo lo que tenga Rigidbody " +
+             "se ignoran siempre: a esos los maneja el ClothPusher.")]
+    [SerializeField] private LayerMask sceneryMask = (1 << 0) | (1 << 3) | (1 << 11) | (1 << 12);   // Default, Ground, Wall, Props
+
+    [Tooltip("Metros que la tela se queda separada de la pared.")]
+    [SerializeField, Range(0f, 0.2f)] private float sceneryMargin = 0.04f;
+
     [Header("Simulación")]
     [Tooltip("Metros entre puntos de la grilla. Más chico = dobla más fino y cuesta más. La malla de " +
              "la cortina sólo tiene ~6 filas de vértices a lo alto, así que por debajo de 0.25 no se nota.")]
@@ -55,6 +68,9 @@ public class SO_HangingClothConfig : ScriptableObject
     [Tooltip("Sonido (id de AudioManager) cuando un cuerpo la empieza a mover. Vacío = sin sonido.")]
     [SerializeField, SoundId] private string swishSoundId;
 
+    public bool CollideWithScenery => collideWithScenery;
+    public LayerMask SceneryMask => sceneryMask;
+    public float SceneryMargin => sceneryMargin;
     public float ParticleSpacing => particleSpacing;
     public float WakeDistance => wakeDistance;
     public float MaxSwing => maxSwing;

@@ -9,6 +9,31 @@ Está pensado para que alguien que se suma al proyecto pueda navegar el código 
 
 ---
 
+## Pendiente
+
+Lo que quedó de `TODO-UI.md`, borrado el 29/11/2026: lo demás estaba hecho, probado o descartado.
+
+- **Ceguera de M3 sin cablear.** `BlindnessOverlayView` existe, pero no está en ningún prefab ni
+  escena. Falta agregar a `HUDCanvas.prefab` un GameObject con un `CanvasGroup` negro y el
+  `BlindnessOverlayView`. Escucha `ModuleEvents.OnPenaltyApplied` y dura `blindnessDuration`.
+- **La victoria es el final del juego** (Iñaki, 29/11): la partida se gana cuando se resolvieron
+  todas las bombas, al terminar todo el juego. Hoy cualquier `GameResultManager.ReportWin` dispara
+  `OnRunWon`, y `SaveGame.HandleRunWon` marca el slot como RESOLVED. El `WinTrigger` del final del
+  escape de Zona 1 también lo reporta, y después `Zone2EntryTeleport` sigue la partida. Todavía no
+  marca nada porque en ese momento el slot no tiene archivo, pero el escape no tiene que contar
+  como victoria.
+- **Timers de los módulos: confirmar antes de cada build.** Hoy están en M1 900 s, M2 900 s y
+  M3 180 s (`ScriptableObjects/Modules/M*_*.asset`, `timerDuration`). Cambiaron seguido (500, 30,
+  600, 15 y, desde `62774265`, 900).
+- **Sin decidir**, de la lista vieja:
+  - el sonido al abrir un documento: `openSoundId` del `DocumentReaderController` está vacío en
+    `LevelUI.unity`, y `sfx_puzzle_document_read_02` no tiene SO de sonido;
+  - los labels de los botones del preset Lose de `CanvasResult.prefab`;
+  - en la pantalla de slots: navegación con teclado o gamepad, desenfoque del vidrio de la ventana,
+    barra del timer del módulo activo en la card y tooltip con el nombre del módulo en cada pip.
+
+---
+
 ## 1. Visión general
 
 El proyecto usa **carga aditiva de escenas** para componer la UI. En cualquier momento del juego hay varias escenas cargadas a la vez (`Data`, `SettingsScene` y las del grupo activo, p. ej. `WIRED_Zona1_Blockout` + `LevelUI`), cada una con responsabilidades distintas. La navegación entre menús no carga/descarga el juego entero — solo agrega o quita escenas específicas.

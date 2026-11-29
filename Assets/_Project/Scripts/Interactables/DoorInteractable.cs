@@ -141,6 +141,10 @@ public class DoorInteractable : BaseRangeInteractable
     public bool IsLeaf(Collider collider) =>
         hinge != null && collider != null && collider.transform.IsChildOf(hinge);
 
+    /// <summary>The swinging panel's solid collider, or null: for whoever has to touch the door itself
+    /// rather than its interaction volume (the player's hand, <see cref="PlayerGrabGesture"/>).</summary>
+    public Collider LeafCollider => hinge != null ? FindLeafCollider() : null;
+
 protected override void Awake()
     {
         base.Awake();

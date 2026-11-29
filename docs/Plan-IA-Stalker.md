@@ -12,429 +12,149 @@
 
 ## Pendiente
 
-> **12/11/2026 — El Nemesis es sólo de la Zona 2 y ahí no hay montacargas ni bajadas (decisión de Iñaki).** Se sacó el estado `Traversing`, el viaje en montacargas (`NemesisElevatorUser`, hoy `NemesisLinkUser`: sólo links simples y barreras) y las bajadas de la Fase 8 (`NemesisDropLink`, `DropPath`, el área `NemesisDrop`, `Drop_Hueco02`, el Drop Lab de la testbed). Con eso **quedan descartados** el §15 entero (bajadas entre pisos), la etapa D (pisos y montacargas, WIR-058 del montacargas, D1, D42–D44 del montacargas, casos 12–16 y 55, 66) y las partes de montacargas del §19.3; el texto de esos apartados queda como historia. Los predicados `IsUsingElevator`, `HasGivenUpOnElevator` y `RouteToBeliefCrossesFloors` y el umbral `ElevatorCommitTime` siguen en sus enums como retirados (la numeración está guardada en `SO_NemesisPriorities.asset`). La escalera pasó de 23 a 19 peldaños. Sin compilar en Unity ni jugar: sólo Roslyn sobre los `.rsp` de Bee.
+> **Limpieza del 29/11/2026 (pedido de Iñaki).** Acá queda sólo lo que falta. Lo construido está en
+> [✅ Hecho](#-hecho), y el detalle de cada fase en el [§9](#9-fases-de-implementación).
 >
-> **Presencia del Director, rehecha el 12/11 (pedido de Iñaki):** (1) cuando deja de perseguirte (fin de `Chasing`, salvo captura) y no podés ver sus ojos (rayo de la cámara a los ojos sin paredes y en pantalla, a cualquier distancia; más 14 m por NavMesh), **desaparece** siempre (`Vanish Chance` 1) a un spawn point lejos; (2) unos segundos después (5–12 s), con `Vanish Return Chance` (60 %), **se asoma delante tuyo** con el peek; (3) el peek de "hace rato que no lo ves" baja de 30 a **25 s** y cuenta **por pura línea de vista** (rayo ojo–pecho sin paredes, sin límite de distancia ni cono: `NemesisTension.PlayerHasLineOfSight`). Ver *Director y ritmo* en `Nemesis-System.md`. Falta jugarlo.
+> - **Descartado el 12/11:** el Nemesis es sólo de la Zona 2 y ahí no hay montacargas ni bajadas.
+>   Quedan afuera el §15, la Fase 8, las etapas D y H, D7, D9, D10, D12 y D42–D44. Su texto queda
+>   como historia.
+> - **Descartado el 29/11:**
+>   - E4: un ruido que no alcanza para investigar no reordena la patrulla;
+>   - `ZoneDefense`, `NemesisAmbushPoint` y el "soltar y emboscar" de la Fase 4: las emboscadas son
+>     las reapariciones del Director después de desaparecer unos segundos (ver G2);
+>   - el clip propio del aviso "sabe tu escondite": queda `voice_chase`;
+>   - los tests de Play mode.
 >
-> **Entrada Mr. X de la SP3 de la Zona 2, movida al agarrar la bomba (14/11, Iñaki; lo tiene que charlar con el grupo):** antes saltaba al poner el código del keypad (`p2_sp3_access_code`, que conserva su presión `zona2 centro` 0.7 / 60 s); ahora sale de la nueva lista *Item Triggers* del Director con el ítem `centrifugal_pump`, sin zona. Cumple §14 (la bomba no despierta al Nemesis). Compilado con Roslyn sobre el `.rsp` de Bee; falta jugarlo y medir dónde aparece desde el fondo de la sala. Ver la tabla de la Zona 2 en `Nemesis-System.md`.
->
-> **Escondites en el nivel (14/11, pedido de Iñaki):** hasta hoy el nivel real no tenía ningún `HidingSpot` (sólo la testbed y `TestIñaki`). Hay seis `HidingSpot_Locker` en `---- GAMEPLAY ---- / Escondites Zona 2`, todos con `spotId` `z2_locker_*`:
-> - **Llegada**, en el VESTIBULO_DESCENSO, en lugar del `Locker` decorativo de `PROPS SUELTOS LV2`, para aprender a usarlo apenas se baja.
-> - **Cinco donde el blockout tenía marcadores `HIDE_`:** almacén S1, switches S1, galería oeste y galería centro del SUB_02, y el pasaje del SUB_03 frente a la sala de la bomba (la cámara de bombeo, donde estaba `HIDE_S3`, ya está llena de props).
->
-> `Tools/Player/Validate Hiding Spots`: "All good". Se pusieron por MCP con el editor abierto y los guarda la sesión de la cinemática de la Zona 1. Falta rebakear el NavMesh (lo hace Iñaki) y jugarlos.
-
-> **Estado al 09/11/2026.** Todo lo que este plan marcaba "sin commitear" está commiteado (lo del 22/10 entró en `ab31b69c`). Ningún commit posterior al 22/10 cerró ítems de este plan: del 23/10 al 09/11 el trabajo fue el playday de Zona 1. En Zona 1 el Nemesis duerme hasta el escape (D25), así que casi todo lo de acá se ve en la testbed o en Zona 2, que en la build hoy solo se alcanza al terminar el escape (o con F6).
-
-Al 05/10/2026. **Plan de ejecución a tres semanas (05/10 → 25/10)**, en orden de dependencia.
-Reemplaza la lista del 28/09: lo que seguía vigente de ella está en las etapas F a H, en
-[Falta jugar](#falta-jugar-de-las-fases-ya-construidas) y en [Más adelante](#más-adelante). El
-diagnóstico detrás de cada ítem (causa, archivo y línea, arreglo) está en el
-[§19](#19-rediagnóstico-del-05102026). Lo construido está en [✅ Hecho](#-hecho), y el detalle de
-cada fase, en el [§9](#9-fases-de-implementación).
-
-> **De dónde sale.** `Plan-Busqueda-Nemesis.md`, el docx del 30/09 y `Logs/fase3-descartada/` se
-> perdieron ([§19.1](#191-qué-se-perdió-y-qué-quedó)). Búsqueda, montacargas y titileo se
-> rediagnosticaron del código el 05/10. WIR-057, WIR-058 y WIR-062 se planifican como rotos, sin
-> esperar a jugar el commit `145eaf5e` (decisión de Iñaki, 05/10).
+> **Dónde se prueba:** en la Zona 2 del nivel (F6 te lleva) o en el *Zona 2 Lab* de
+> `NemesisTestbed` (F10 → *ESPACIO DE PRUEBA* → *Zona 2*), que es una copia de la Zona 2 en las mismas
+> coordenadas. Las salas propias de la testbed quedan sólo para lo que la Zona 2 no tiene (los
+> señuelos y `Column_Loop`). Los casos están en el [§13](#13-casos-de-prueba) y en la guía de testeo
+> del Nemesis (el Claude Doc).
 
 Tamaños: **S** menos de 2 h · **M** medio día · **L** un día o más.
 
-Cada etapa se cierra igual:
+### Por hacer
 
-1. Código y tests EditMode: compila en batch y pasan los tests.
-2. Sus docs: `CLAUDE.md`, `Nemesis-System.md` y sus casos en el [§13](#13-casos-de-prueba).
-3. Una pasada de juego de Iñaki con los casos que lista la etapa. Lo que salga ahí cierra o reabre
-   el ítem.
+- **Rehacer el *Zona 2 Lab* de la testbed (S, con el editor).** La copia es del 09/11: no tiene los
+  seis `HidingSpot_Locker` de `---- GAMEPLAY ---- / Escondites Zona 2` y todavía trae
+  `Drop_Hueco02`, que el nivel ya no tiene. Desde el 29/11 el builder copia los escondites y no busca
+  más la bajada. Falta correr *Tools/Nemesis/Build Zona 2 Lab (NemesisTestbed)* con
+  `WIRED_Zona1_Blockout` guardada. Ojo: el builder hornea el NavMesh del lab.
+- **G2 — Emboscada en la habitación (M).** Hoy, cuando deja de perseguirte, desaparece, y a los
+  5–12 s se asoma con el peek en un umbral delante tuyo (presencia del Director, 12/11). Falta la otra
+  forma: que reaparezca **adentro** de la habitación de la Zona 2 en la que entraste, o en su entrada,
+  como si ya estuviera ahí (estás en el baño y aparece adentro del baño). Reemplaza al `ExitAmbush`
+  del [§19.7](#197-fase-6-ganchos-y-bloqueos) (esperar a la salida de un escondite), que no se hace.
+  Al construirlo, hay que definir:
+  - que nunca aparezca a la vista (la misma prueba de ojos del vanish);
+  - la distancia mínima;
+  - con qué chance sale el peek y con cuál la habitación.
+- **Etapa F — limpieza y tests** (≈ 2 días) → [§18.6](#186-orden-dentro-de-la-2b)
+  - Sacar el parche del "punto visto" de `NemesisPursuit` y el filtro de intervalo y distancia de
+    `Investigating` (S–M). Hoy son los que hacen cumplir D46 ("perdida la vista va al último punto
+    visto y pasa a buscar") y evitan que el destino tiemble. Se sacan con una pasada de juego que
+    compare con y sin.
+  - Tests de la creencia: extraer la lógica de `NemesisBelief` (un `MonoBehaviour`) a
+    `WIRED.Nemesis.Logic` (L).
+  - Tests de la escalera: sumar escenarios al replay de `NemesisLadderValidator`.
+- **E2, lo que quedó (S):** la fila por escondite en F9 (valor del mapa y chance de abrirlo) y
+  reescribir los casos 6, 39 y 40 del §13 para la elección por mapa (D38/D41).
+- **Blend de los escondites en el nivel (S, con el editor).** El `CinemachineBrain` de
+  `WIRED_Zona1_Blockout` tiene *Custom Blends* vacío. Al meterte en un locker de la Zona 2, la cámara
+  pasa con el blend por defecto (2 s) en vez de los 0,3 s de `CB_HidingSpotBlends` que usa la testbed.
+- **Arte y animación:**
+  - el peek: la IK ajustada a los huesos reales y la palma plana contra la pared;
+  - `Pull Out` (te saca del escondite) con el SFX de la puerta; con ella se decide si 0,8 s alcanza;
+  - la cabeza del modelo no gira con la mirada, así que no se ve hacia dónde mira (rig);
+  - `BurnHidingSpot` (D2): el medidor ya está (`IsBurnable`, ≥ 4 usos). Faltan el locker roto, su
+    animación y su sonido; el llamado en sí es S.
 
-Todo peldaño nuevo va en `SO_NemesisPriorities.asset` **y** en `BuildDefaultLadder()`, y los enums
-sólo crecen por el final ([§10](#10-reglas-del-proyecto-que-este-plan-no-puede-romper)).
+### Decisiones abiertas
 
-### Semana 1 (05–11/10) — Que busque bien y que no titile
+Están en el [§11](#11-decisiones-abiertas). Ninguna bloquea el trabajo de arriba.
 
-**Etapa A — Preparación** — ✅ hecha el 05/10 (commiteado; el detalle está en [✅ Hecho](#-hecho))
-
-- Falta sólo mirar una traza nueva después de jugar: las columnas `view_range`, `sight_miss` y
-  `lost_sight_why`, y las filas `sight`.
-- *Tools > Nemesis > Validate Ladder* es desde ahora la primera verificación de las etapas B y D:
-  reproducía el titileo (T1 y T2, arreglados en la etapa B) y reproduce la búsqueda con creencia
-  vieja al bajar del montacargas (M1), que sigue marcada como conocida hasta la etapa D.
-
-**Etapa B — Titileo entre `Chasing` y `Searching`** — ✅ construida y jugada el 05/10 (commiteado)
-→ [§19.4](#194-titileo-entre-chasing-y-searching)
-
-- **B1, hecho: "todavía sabe dónde está".** Parado en el último punto visto, sigue en `Chasing`
-  mientras el radio de su creencia esté por debajo de `Chase Hold Radius` (3 m) y te haya visto hace
-  menos de `Chase Hold Max Time` (1,2 s). El radio ya es la mezcla que pidió Iñaki (D45): verte lo
-  deja en 0,5 m, un ruido tuyo lo deja según qué tan bien te oyó, y sin nada nuevo crece a 4,5 m/s.
-  Sin oírte aguanta 0,56 s.
-- **B2, hecho: el veredicto de ruta tiene que sostenerse.** `IsBeliefUnreachable` cambia recién
-  cuando la respuesta nueva se mantuvo `Route Verdict Settle Time` (0,75 s, dos consultas seguidas),
-  en los dos sentidos. La primera respuesta después de un rato sin preguntar vale como viene.
-- **B3, cerrado sin tocar nada.** En la sesión de Iñaki del 05/10 (`trace_20261005_143612.csv`, 6,8
-  min) la persecución perdió la vista 27 veces y las 27 fueron `occluded`: se las ganó el jugador
-  tapándose. Ninguna fue `cone` ni `range`, así que la decisión del 04/10 (romper la línea de visión
-  tiene que valer) queda como está.
-- **Jugada el 05/10:** en esa traza no hay ninguna estadía en `Searching` de menos de un segundo, y
-  las dos estadías cortas en `Chasing` son una captura y un estado fijado con F10. Corriendo por el
-  borde del NavMesh lo persigue sin cortar. Lo que salió mal no era titileo: al doblar la esquina
-  salía a buscar para otro lado. Eso pasó a la etapa C.
-- **Respondido por Iñaki (D46):** el ruido no dirige la persecución. Parado en el último punto
-  visto y oyéndote correr, pasa a buscar; no te sigue por el oído.
-
-**Etapa C — Búsqueda** — 🟡 C0–C2 construidas el 05/10 (commit `417ce019`); C3, C5, C6 y C7 el
-07/10 (commiteado); falta jugarla → [§19.2](#192-búsqueda) y [§19.9](#199-análisis-de-causas-del-0710-wir-057-058-y-062)
-
-- **C0, hecho: al pasar a buscar tira hacia donde ibas** (playtest del 05/10: "cuando doblás la
-  esquina no predice que vas a seguir para adelante"). En la traza, de 7 pases de la persecución a
-  la búsqueda, 3 salieron para un lado que no era el del jugador; en uno estuvo 2,5 s a 6–9 m, sin
-  nada en el medio, fuera de su cono. El primer sorteo dividía por la caminata y los lugares de al
-  lado le ganaban al de adelante. Ahora ese sorteo, y sólo ése, multiplica cada lugar por
-  `Search Map Chase Heading Boost` (4) según qué tan en tu rumbo queda: ×4 adelante, ×1 al costado,
-  ×0,25 atrás. Sigue siendo un sorteo.
-- **C1, hecho: WIR-057, va derecho a tu escondite.** El uso de un escondite se cuenta al **salir**,
-  no al entrar (`PlayerHabitTracker`). Antes, en tu primer escondite el único "usado" era el que
-  estabas ocupando, y la búsqueda lo sorteaba con 25 % por tirada. Es lo que pedía R4 ("no el
-  escondite donde estás"); D23 sigue igual para los escondites que ya usaste.
-- **C2, hecho: búsqueda quieta.** Si te ve y no puede llegar, va hasta lo más cerca que le deja el
-  NavMesh, se queda ahí y te sostiene la mirada (`NemesisSearchingState.TickWatch`,
-  `NemesisLookAround`). Mientras te ve, la búsqueda no se enfría: ya no vuelve a patrullar con vos
-  a la vista. Cumple el [§18.5](#185-modelo-propuesto) A. Cuando te pierde, vuelve a elegir sobre
-  el mapa.
-- **C3, hecho el 07/10 salvo un punto: WIR-062, busca hacia atrás.** Lo principal era C0. Lo que
-  todavía lo podía mandar para atrás:
-  - ✅ un ruido después de perderte sembraba un disco en planta que cruzaba paredes. Ahora el ruido y
-    el avistamiento se siembran por distancia caminando sobre el grafo (`PossibilityMap.CollectAlongEdges`),
-    desde un nodo de arranque que el componente valida con un `NavMesh.Raycast`;
-  - ✅ el mapa limpiaba hasta 7 m aunque la vista sostuviera 14: ahora limpia hasta
-    `EffectiveViewRange` × `Search Map Clear Range Scale`;
-  - sin mapa o sin creencia, reparte puntos al azar: queda. Pasa sólo entrando desde una captura o con
-    un escondite conocido y sin creencia, no al perderte.
-- **C5, hecho el 07/10: el rastro, "la salida que él mismo estaba tapando" (WIR-062).** Mientras
-  persigue, busca o investiga, los nodos a `Search Map Trail Radius` (2 m) de por donde caminó en los
-  últimos `Search Map Trail Memory` (4 s) quedan tapados: el valor no entra y un ruido no los
-  atraviesa. Lo que te oye o te ve dentro de la duda de esa evidencia borra ese tramo. Es nuevo, no
-  estaba en el plan; suma una memoria corta de dónde estuvo, al lado de "mirar es la memoria".
-- **C6, hecho el 07/10: WIR-058 sin montacargas.** Buscando en la pasarela, un ruido tuyo abajo no
-  pasa por `Investigating` ("la búsqueda sigue tibia" va antes que "escucha un ruido"), y los lugares
-  de abajo, lejos por la escalera, no llegaban al umbral de valor ÷ caminata: "revisó todo" en el
-  acto, 6 s parado y a patrullar. Ahora la elección que responde a evidencia nueva, y la primera al
-  salir de `Chasing` o `Traversing`, es una visita debida: alcanza con la parte del valor
-  (`SearchPickRules.TakesPart`), y la caminata pesa sólo en el sorteo.
-- **C7, hecho el 07/10: "lo vio entrar" pide el cono (WIR-057).** Contaba como visto si te había
-  visto hace menos de 0,75 s y tenía línea a la puerta, aunque la puerta quedara al costado o
-  detrás. Ahora la puerta también tiene que estar dentro de `View Angle`.
-- **C4, DIS-002: sin reproducir.** No hay ningún término de distancia en la duración de la
-  investigación. En la traza del 05/10, de 6 investigaciones por ruido, 5 terminaron en menos de
-  2,5 s porque **te vio**, y la que no, duró 10,7 s con sus 4 s de mirar alrededor. Ninguna fue a
-  menos de 4 m (la más cercana, 4,8 m): falta jugar el I-c del checklist para cerrarlo.
-- **Las cuatro reglas de búsqueda**, hoy:
-  - (a) te ve o te oye → va a ese punto: con C6, también lejos y en otro piso a pie; falta el caso
-    con montacargas o bajada (D7); el inalcanzable, con C2. Un ruido vago va a su área, no a su
-    punto (Fase 1, WIR-057): si el reporte pide "el punto" literal, choca con eso;
-  - (b) llega y no te ve → investiga alrededor: se cumple;
-  - (c) te perdió persiguiendo → busca cerca del último punto visto, hacia donde ibas: con C0;
-  - (d) no busca al azar ni hacia atrás: con C0, C3 y C5. "Por donde no pasaste" ahora sí se
-    modela, en corto: su propio rastro de los últimos segundos tapa.
-- **Para decidir (Iñaki):** las causas de WIR-057 que quedan son decisiones, no bugs. Están en el
-  [§19.9](#199-análisis-de-causas-del-0710-wir-057-058-y-062).
-- **Jugar:** casos 77 a 84 del §13, y 62, 63, 65 y 67, con `Draw Possibility Map` y
-  `Draw Search Pick`. F9 dice "tirando hacia donde ibas" en la fila de la búsqueda cuando el sorteo
-  usó tu rumbo, "se lo debe a lo que sintió" cuando fue una visita debida, y "rastro tapa N" en la
-  fila del mapa.
-
-### Avance del 22/10 (commiteado, sin jugar)
-
-La Zona 2 es donde el Nemesis va a estar más activo, y **no tiene montacargas**: sólo `NavMeshLink` de bajada (`Drop_Hueco02`) y escaleras. Por eso la etapa D se recorta a lo que no depende del montacargas.
-
-- **D1, hecho:** el peldaño "venía hacia el montacargas y todavía cree algo" pide además `BeliefAgeUnder(ElevatorCommitTime)`, en el asset y en `BuildDefaultLadder()`. Se sacó la marca *known* de M1 en `NemesisLadderValidator`.
-- **D3, hecho:** `ShouldAbandonForPlayer` usa `NemesisDecision.RouteToBeliefIsCompleteOnFoot`: abandona sólo con una ruta completa que no cruza pisos, no cuando la consulta no pudo correr.
-- **D2, D4, D5, D6: aparcados.** Son del montacargas y la Zona 2 no lo tiene. Siguen vigentes para Zona 1 y la testbed.
-- **D7, la parte de bajadas, sigue abierta** y es la que importa en la Zona 2: al aterrizar de una bajada con un ruido pendiente, la única salida de `Traversing` es `Searching` sobre un mapa que se dispersó.
-- **E3, hecho:** la patrulla después de la caza se inclina hacia donde el mapa guarda valor (`NemesisClusterPatrol.MapValueWeight`, test `PatrolMapValueTests`). Tunables en `SO_NemesisData`: `patrolMapValueStrength/Radius/FullShare`. E1, E2 y E4 siguen sin hacer.
-- **D7 de bajadas, hecho:** el mapa de búsqueda no se dispersa mientras el cuerpo está en un montacargas o una bajada (`NemesisPossibilityMap.RunTick`). Aterriza con lo que sabía al salir, y la primera elección fuera de `Traversing` ya era una visita debida (C6), así que el punto escuchado sí se visita. No hizo falta peldaño ni enum nuevo.
-- **E1 y E2, hechos (D38/D41):** `Logic/SpotOpenRules.cs` con `SpotOpenRulesTests`, `NemesisPossibilityMap.ShareInSpot`, tres tunables `spotMap*` en `SO_NemesisData`, y `NemesisHidingAwareness.ConsiderSpotsByMap` en lugar de `ConsiderUsedSpots` (los tres llamados de `Searching`). `Investigating` ya no sortea. Falta F9 y el gizmo por escondite, y reescribir los casos 6, 39 y 40. E4 sigue sin hacer.
-- **Etapa F (22/10), a medias a propósito.** Hecho: el gizmo del radio de la creencia (`drawBelief`) y el valor del mapa sobre cada escondite. **No se sacaron** el parche del "punto visto" de `NemesisPursuit` ni el filtro de intervalo y distancia de `Investigating`: los dos son lo que hoy hace cumplir D46 ("perdida la vista va al último punto visto y pasa a buscar") y evitan que el destino tiemble, y sin jugar no hay cómo saber que la creencia sola los reemplaza. Se sacan cuando haya una pasada de juego con el caso para comparar. Siguen sin tests la fusión de la creencia y la escalera (`NemesisBelief` es un `MonoBehaviour`: hay que extraer su lógica).
-- **Etapa I (22/10), a medias:** hechos el §11 (D37 a D40 y D41 aplicado), el §13 (casos 41 y 42 fuera; 2, 6, 7, 33, 39, 40 y 45 corregidos), el conteo de tests, y `CLAUDE.md` y `Nemesis-System.md` sin el barrido por disco ni `NemesisFreeRoam`. Los comentarios del §19.8 que nombraban tipos borrados se limpiaron el mismo día (los que quedan son historia a propósito) y el handout se retiró.
-- **G1 `ChaseFlank`, hecho en código (22/10):** `NemesisPursuit.Reset` tira la chance del hábito (`RollChaseFlank`) y, si sale, la persecución trata el desvío como estancada desde el primer replan (`IsFlankingFromStart`). En una recta no cambia nada. Los waypoints alrededor de `Column_Loop` ya están (`Route_Columna`, 4 WP, en `NemesisTestbed` desde `ab31b69c`); falta jugarlo.
-- **G2 `ExitAmbush`, sin hacer a propósito:** el Nemesis esperaría con línea al `ExitPose` de un escondite, y elegir cuál sin que sea saber dónde estás es una decisión de diseño que no quise tomar sin jugar (¿el más usado de la zona?, ¿el de la última búsqueda?). Ver la pregunta al final.
-- **Peek, ajustes del 22/10:** probado en Play (sin fog) con `NemesisPeekTrigger` en la testbed. La mano delantera daba un latigazo al empezar (la muñeca cruzaba ~3 m a 30 m/s): venía del fundido de 0,12 s desde la pose de caminata, y de que `NemesisArmWallGuard` soltaba el brazo en 1/6 s mientras el rig ya lo posaba. Ahora el fundido es de 0,45 s, el guardia suelta de golpe, el brazo de agarre se decide una vez (antes se recalculaba por frame y podían intercambiarse los brazos) y la mano estirada sigue al jugador suavizada. Quedó en ~4 m/s al subir las manos y quieta al sostener. Falta la palma plana contra la pared.
-- **Timer de asomarse (22/10):** si pasan 30 s sin que el jugador vea al Nemesis, sube la chance de que se asome en un umbral delante suyo (ver *Director y ritmo*). Probado sólo que el buscador encuentra lugares en la testbed (12 de 12); falta verlo correr solo y en la Zona 2.
-- **Zona 2, zonas de presión (22/10):** el Director de la escena ya tenía el asset de ritmo, pero sus 6 zonas eran todas de la Zona 1, así que en la Zona 2 la sensibilidad creciente, la retirada y "vuelve a pasar" no encontraban dónde apoyarse. Se agregaron tres zonas planas de 11 m bajo `Nemesis Zona 2/Zones Zona 2`: `zona2 oeste` (195, 48), `zona2 centro` (209, 47) y `zona2 este` (223, 49), que cubren los tres pisos (las zonas son discos en planta). Sin disparadores por puzzle: qué zona presiona cada `p2_*` es diseño. Falta jugarlo en la escena.
-- **Zona 2, hub y SUB01 (22/10):**
-  - **Hub de ventilación:** `Safe Area Zona 2 (Hub ventilacion)` bajo `---- SISTEMA ----`: un `NavMeshModifierVolume` Not Walkable de 10 × 5 × 13 m centrado en (191, −19.4, 27.5) con su `SafeZoneMarker`, que cubre las bolsas de basura (z 22–25) y el panel (z 32). Rebakeado: esos puntos ya no están en el NavMesh y las 4 rutas de la Zona 2 siguen alcanzables desde los 4 spawn points. **Las medidas son estimadas** (no vi las paredes del hub): ajustar el volumen en la escena si queda corto o si se come un pasillo.
-  - **SUB01 oeste:** lo que lo aislaba ya no eran las tuberías sino que el distribuidor norte (z 43.6–47.6) está lleno de props (dos `Palet_single`, dos `Dumpster`, una con `NavMeshObstacle`) a x 197–203. Agregado `NavLink SUB01 Oeste (sobre el distribuidor)` bajo `---- NAV ----`: un link bidireccional de 3 m de ancho entre (204.2, 45.6) y (198.4, 45.6) que el Nemesis cruza por interpolación (el jugador no lo usa). La ruta se habilitó, se renombró `ROUTE SUB01 OESTE` y se sumó a `NemesisZoneWake`. Sus 4 waypoints son alcanzables desde los 4 spawn points. Si esos props son una barricada intencional para el jugador, el link hace que el Nemesis la pase igual.
-  - **F3 en la Zona 2** (`Sp1TestKey`): además de `sp1_panel_electrico` completa `p2_sp1_calderas`, lo que despierta al Nemesis (`NemesisZoneWake`). F6 para ir, F3 para probar.
-- **Presencia del Director (pedido del 22/10), hecha:** el Nemesis desaparece a veces al perderte y se asoma en el umbral de tu habitación con el peek (`E_First_Contact` + IK, `NemesisPeekRig`), y aparece cerca cada tanto. Ver *Director y ritmo* en `Nemesis-System.md`. **Falta jugarla y ajustar la IK a los huesos reales**, y falta que la Zona 2 tenga su Director en la escena para que corra.
-
-### Semana 2 (12–18/10) — Pisos, montacargas y escondites por el mapa
-
-**Etapa D — Pisos y montacargas** (≈ 3 días) → [§19.3](#193-pisos-y-montacargas)
-
-En el plan perdido esto era su "Fase 3", que no es la [Fase 3](#fase-3--contar-sin-reaccionar) de
-este plan.
-
-- **D1 (S) Llega y busca sobre una creencia vieja.** El peldaño "venía hacia el montacargas y
-  todavía cree algo" sólo pregunta si hay creencia, y la creencia no vence. Se le suma
-  `BeliefAgeUnder(ElevatorCommitTime)`.
-- **D2 (M) Sólo cruza quien tiene motivo.** Cualquier estado puede pisar el hueco y arrancar un
-  cruce; sólo `NemesisSearchPicker` descarta las rutas con montacargas. Una misma prueba "a pie"
-  para la revisión de escondites y para `Investigating`. Si la patrulla puede viajar es la
-  [decisión 2](#decisiones-de-iñaki-del-0510).
-- **D3 (S) Abandona el viaje por un veredicto que oscila.** Hoy abandona si te ve y "la ruta no
-  cruza pisos", que también da falso cuando la consulta no pudo correr (vos en la cabina en
-  movimiento, o a más de 2 m del NavMesh). Pasa a abandonar sólo con una ruta completa que no
-  cruza, o con la prueba de altura que D30 ya usa en las bajadas.
-- **D4 (M) Se rinde, espera 10 s y vuelve a comprometerse** mientras la causa sigue ahí (vos parado
-  en la cabina). Enfriamiento por hueco que crece y se reinicia con un viaje completo, y la bandera
-  por link en vez de la global.
-- **D5 (M) Ida y vuelta sin tope** (cheese C7). Presupuesto de viajes y después espera en el
-  descanso ([decisión 3](#decisiones-de-iñaki-del-0510)). Un link común sólo suelta el
-  compromiso si el viaje no era de piso. No toca la liberación de D29.
-- **D6 (S–M) Montacargas sin energía.** El Nemesis ignora `ElevatorPower` y lo usa igual
-  ([decisión 4](#decisiones-de-iñaki-del-0510)). `NemesisElevatorLink` pasa a ser dueño de
-  "activo = con energía y no suspendido". Negarlo dentro del cruce crearía el loop de D4.
-- **D7 (M) WIR-058, no va adonde escuchó.** El caso a pie lo cerró C6. Queda cuando la ruta al ruido
-  usa el montacargas o una bajada: al llegar, la única salida de `Traversing` es `Searching`, sobre un mapa que se dispersó
-  durante todo el viaje, y el punto escuchado nunca se visita. Predicado nuevo "venía por un ruido"
-  y peldaño a `Investigating`, y resembrar el mapa al aterrizar. Con escalera sola la regla ya se
-  cumple.
-- **Con el editor:** en la testbed, el link de abordaje de arriba (`End`) sigue sin unir nada.
-- **Sin jugar:** *Validate Ladder* tiene que dejar de marcar M1 (con D1).
-- **Jugar:** G22 a G27 del checklist. Para WIR-058, F9 fila `decisión`.
-- **Queda afuera:** el "asomarse" antes de cambiar de piso (caso 66).
-
-**Etapa E — Escondites por el mapa y patrulla después de la caza** (≈ 2 días) →
-[§19.5](#195-escondites-por-el-mapa-y-patrulla-después-de-la-caza)
-
-Es la tanda 2 del plan perdido, que no llegó a entrar. Reemplaza el sorteo que arregla C1.
-
-- **E1 (S) Fórmula de D38** ([decisión 1](#decisiones-de-iñaki-del-0510)).
-- **E2 Escondites por el mapa:**
-  - la regla pura `Logic/SpotOpenRules.cs`, con sus tests (S);
-  - `NemesisPossibilityMap.ShareInSpot` (S);
-  - el umbral y la escala del hábito en `SO_NemesisData` y su editor (S);
-  - `ConsiderSpotsByMap` en `NemesisHidingAwareness`, en lugar de los tres llamados a
-    `ConsiderUsedSpots`, y afuera `usedSpotsRolled` (M);
-  - F9 y gizmo por escondite (S);
-  - reescribir los casos 6, 39 y 40 (S).
-- **E3 (M) Patrulla después de la caza.** Hoy nada de la patrulla lee el mapa. Valor por cluster
-  (`ShareNear` sobre el centroide), un multiplicador en `NemesisClusterPatrol.PickCluster` sólo
-  durante la caza y su gracia de 45 s, un tunable, una fila en F9 y el test del peso. El retiro de
-  `Relax` del Director tiene que seguir ganando.
-- **E4 (M) Un ruido que no alcanza para investigar reordena la patrulla** (D46, Iñaki, 05/10: "iba a
-  ir por izquierda pero escuchó algo por derecha, entonces va a la derecha"). Hoy cualquier ruido
-  tuyo que oye lo manda a `Investigating` ("escucha un ruido" sólo pregunta `HearsPlayer`): no
-  hay ruido "que no alcanza". Falta decidir cuál es. Toca el mismo `PickCluster` que E3.
-- **Jugar:** 65, 39 y 40 en el *Hiding Lab*, con la fila del mapa en F9. Y una búsqueda que termina
-  vacía: la primera vuelta de patrulla pasa cerca de donde quedó valor.
-
-### Semana 3 (19–25/10) — Deuda del plan, contra-jugadas y documentación
-
-Es el colchón: si las pasadas de juego de las semanas 1 y 2 abren trabajo, se cae primero la etapa
-H, después la G y después la F.
-
-**Etapa F — [Fase 2B parte 5](#fase-2b--creencia-fusionada-y-búsqueda-antes-de-la-3---partes-1-a-4-de-5-construidas):
-limpieza y tests** (≈ 2 días) → [§18.6](#186-orden-dentro-de-la-2b)
-
-- Sacar el parche del "punto visto" de `NemesisPursuit` (su motivo de orden,
-  `IsStandingWhereLost`, ya no existe) y el filtro de `Investigating` (S–M).
-- El gizmo del radio de la creencia (S).
-- Tests de la creencia y de la escalera (los del árbitro, `FocusArbiterTests`, ya están).
-  `NemesisBelief` es un `MonoBehaviour` fuera de `WIRED.Nemesis.Logic`: hay que extraer su lógica
-  (L). El replay de la escalera ya está (etapa A, `NemesisLadderValidator`): acá se le suman
-  escenarios.
-
-**Etapa G — [Fase 6](#fase-6--contra-jugadas-desbloqueables): contra-jugadas** (≈ 1 día de lo que
-no está bloqueado) → [§19.7](#197-fase-6-ganchos-y-bloqueos)
-
-- **G1 (S) `ChaseFlank`.** Hecho en código; `Route_Columna` (4 WP alrededor de `Column_Loop`) ya está en la testbed. Falta jugarlo.
-- **G2 (M) `ExitAmbush`.** Después de la etapa E.
-- **Bloqueado por nivel:** `ZoneDefense` y el "soltar y emboscar" que quedó de la
-  [Fase 4](#fase-4--persecución-estancada-independiente---construida-commit-9eba9b46-salvo-soltar-y-emboscar)
-  (M–L) necesitan puntos de emboscada puestos a mano. `NemesisAmbushPoint` no existe todavía, y la
-  Zona 2 tampoco.
-- **Bloqueado por arte:** `BurnHidingSpot` necesita el locker roto, su animación y su sonido. El
-  llamado en sí es S. ([decisión 6](#decisiones-de-iñaki-del-0510))
-- `CheckHidingSpots` y `PrioritizeSuspiciousSpots` los reemplaza la 2D, y ahora la etapa E. Casos
-  6 y 8.
-
-**Etapa H — [Fase 8](#fase-8--bajadas-entre-pisos-independiente): bajadas entre pisos** →
-[§15](#15-bajadas-entre-pisos)
-
-- **H1 (M–L) Rehacer el *Drop Lab* como un agujero en el piso** (pedido en el playtest del 28/09):
-  un agujero por el que el Nemesis sólo baja, nunca sube. Una losa con un agujero y una sala abajo,
-  en vez de los bloques macizos. Entre pisos hay 2.5–5 m, así que es una `Hang`; la `Hop` sólo
-  sirve para bordes bajos. El código de la bajada sirve tal cual. El builder del lab actual se borró
-  el 29/09; el viejo está en git (`a9980073`) y sirve de base.
-  ([decisión 5](#decisiones-de-iñaki-del-0510))
-- **H2, con el editor:** apagar *Generate Links* y rebakear (D10).
-- **H3, bloqueado por animación:** los clips del §15.5, y clips propios de golpe de manos e impacto
-  (hoy son provisorios). El controller ya tiene los seis estados (`Drop Look`, `Hop Takeoff`,
-  `Hang Turn`, `Hang Release`, `Fall Loop`, `Land Heavy`), vacíos.
-- **Jugar:** casos 12 a 16 y 55. La primera bajada de la Zona 2, `Drop_Hueco02`, ya está puesta
-  (20/10, ver Hecho).
-
-**Etapa I — Documentación y limpieza** (≈ 1 día) → [§19.6](#196-el-plan-contra-el-código)
-
-- `CLAUDE.md` y `Nemesis-System.md` todavía describen el barrido borrado y dan por "siguiente" lo
-  que ya está hecho. La búsqueda por mapa del 04/10 no está documentada en ningún lado.
-- §13: sacar los casos 41 y 42, y corregir los que nombran el barrido o números viejos (1, 2, 6, 7,
-  23, 33, 43, 45 y 52). Los 62 a 71 ya están, reconstruidos del handout.
-- §11: anotar D38, D39 y D40, que hoy sólo están en `CLAUDE.md` y en comentarios del código. D37
-  no aparece en ningún lado.
-- §16.2: la lista de tests nombra uno borrado y le faltan los nuevos.
-- Los comentarios que nombran tipos borrados, listados en el
-  [§19.8](#198-diagnóstico-y-comentarios-viejos).
-- ~~Retirar `Handout-Busqueda-Nemesis.md` cuando todo lo suyo esté acá.~~ Hecho el 22/10: revisado ítem por ítem, todo estaba en el plan o en `Nemesis-System.md`, y se borró.
-
-### Decisiones de Iñaki del 05/10
-
-Iñaki tomó las seis recomendaciones. Las cuatro que son de diseño quedaron en el
-[§11](#11-decisiones-abiertas) como D41 a D44.
-
-1. **D41 — D38 con un escondite nunca usado:** el mapa solo puede abrirlo, con un umbral alto. Y
-   `Investigating` deja de sortear escondites.
-2. **D42 — La patrulla puede tomar el montacargas** cuando su ruta lo pide. No se cruza por un
-   escondite sospechado ni por una creencia vieja en el otro piso.
-3. **D43 — Ida y vuelta por el montacargas:** después de dos viajes siguiéndote, se planta a
-   esperarte en el descanso.
-4. **D44 — Montacargas sin energía:** el Nemesis tampoco puede usarlo.
-5. **Agujero en el piso:** se mantiene D9, el jugador no cae.
-6. **Fase 6:** entran sólo `ChaseFlank` y `ExitAmbush`. El resto espera al locker roto y a los
-   puntos de emboscada.
+- **D1:** cuando te encuentra escondido, ¿captura directa o te saca y arranca una persecución?
+  Recomendación: captura. Se revisa jugando, con los datos de la Fase 3.
+- **D14:** la detección a través del locker, ¿desde cualquier lado o sólo desde la puerta? Se decidió
+  "desde cualquier lado" (2 a 1). Se revisa si "te detectó por la espalda del locker" se siente
+  omnisciente.
+- **D15:** ¿el container es el escondite dominante? Por ahora no aplica: la Zona 2 sólo tiene
+  lockers.
+- **D17:** viéndote por las rendijas, ¿va a mirar (es lo que hace) o se frena y clava la mirada?
+  La alternativa queda para probar.
+- **D6:** espiar con la cámara orbital. Recomendación: aceptarlo; si molesta, se ajusta la cámara,
+  no la IA.
+- **D8:** ¿habrá dificultad seleccionable? Si la hay, se escalan sentidos y umbrales, nunca la
+  velocidad.
 
 ### A decidir jugando
 
-Valores que el trabajo del 04/10 dejó por defecto, más las tres decisiones del docx perdido. No
-bloquean ninguna etapa.
+Valores que quedaron por defecto. No bloquean nada.
 
 | Qué | Cómo quedó | Con qué se cambia |
 |---|---|---|
 | Vista sin tope | Sostener ×2 y cazar ×2 se apilan con la escalada y el Director: el rango puede pasar los 20 m. | `View Hold Scale`, `View Hunt Scale` y `View Hunt Grow Time` (en 1 se apagan). Un tope sería un tunable nuevo. |
-| "Lo vio entrar" | Vale hasta el rango con el que te estaba viendo (14 m en persecución): esconderte a la vista en un pasillo largo deja de servir. Desde el 07/10 la puerta tiene que estar dentro de su cono (C7). | No tiene tunable. |
+| "Lo vio entrar" | Vale hasta el rango con el que te estaba viendo (14 m en persecución), con la puerta dentro de su cono (C7). | No tiene tunable. |
 | Rastro (C5) | Lo que caminó en los últimos 4 s, 2 m a cada lado, queda tapado. | `Search Map Trail Memory` y `Search Map Trail Radius` (0 lo apaga). |
-| Visita debida (C6) | Recién oído o visto, un lugar lejos con al menos 1,5 % del valor entra al sorteo. | `Search Map Worth Threshold` (el mismo umbral, pedido a la parte del valor). |
+| Visita debida (C6) | Recién oído o visto, un lugar lejos con al menos 1,5 % del valor entra al sorteo. | `Search Map Worth Threshold`. |
 | Espacios abiertos | Casi no se detiene a mirar, porque descarta lugares de lejos. | `Search Map Repick Share` (en 0 vuelve al ritmo de antes). |
 | "Revisé todo" | Umbral 0,015: la búsqueda termina a los 6–9 s en un hall abierto y a los 10–13 s en pasillo o sala. | `Search Map Worth Threshold`. |
 | "Estanca" | Cuenta en la primera ventana sin progreso, aunque sea una corrida recta y no un loop. | No tiene tunable. |
 | Foco de cerca | A menos de 2,3 m de frente te ve al instante. | Revertir la llamada en `FieldOfView` y `LineOfSight.CheckConeSampled`. |
-| D38 | Decidido: ver la decisión 1 (D41). | Tunables de la etapa E. |
-| Aguante sin verte (etapa B) | Sin oírte, 0,56 s; oyéndote cerca, hasta 1,2 s. Después busca. | `Chase Hold Radius` y `Chase Hold Max Time`. El inspector de `SO_NemesisData` lo dibuja en *Perderlo de vista*. |
+| Aguante sin verte (etapa B) | Sin oírte, 0,56 s; oyéndote cerca, hasta 1,2 s. Después busca. | `Chase Hold Radius` y `Chase Hold Max Time`. |
 | Veredicto de ruta (etapa B) | Tarda 0,75 s en darse cuenta de que te subiste a un lugar al que no llega, y lo mismo en volver a perseguirte cuando bajás. | `Route Verdict Settle Time` (0 lo apaga). |
-| Vista sostenida (B3) | Cerrado el 05/10: en la traza, las 27 pérdidas de vista en persecución fueron por tapar la línea de visión. | — |
 | Rumbo al pasar a buscar (etapa C) | El primer lugar pesa ×4 hacia donde ibas y ×0,25 hacia atrás. | `Search Map Chase Heading Boost` (1 lo apaga). |
+| Medidor de escondites (2D) | +1 por uso y +1 por escape: una escapada con él cerca ya lo deja en 2 (revisarlo primero), dos en 4 (romperlo). | Umbrales del §12. |
+| Escalada (D33) | La Zona 2 llega con los puzzles de Zona 1 hechos, ya en el nivel más alto. | Umbrales de `SO_NemesisEscalation`. |
 | Corrida abierta | Hoy siempre te escapás, pero tarda unos 10 s en vez de 2 o 3. | Del docx perdido: sólo queda esta línea. |
 | `PeakFade` | 47 s. | Del docx perdido: sólo queda esta línea. |
-| Hábito desde el primer escape | Sin detalle. | Del docx perdido: sólo queda el nombre. |
 
-### Falta jugar de las fases ya construidas
+### Falta jugar
 
-Con sus casos del [§13](#13-casos-de-prueba). Lo marcado *(cambió)* se juega con la salvedad que
-dice.
+En la Zona 2 (del nivel o del lab), salvo donde dice otra cosa. Con F9 abierto: las trazas de
+`Logs/NemesisTrace/` y `Logs/NemesisF9/` sirven para comparar después.
 
-- **Búsqueda por mapa (03–04/10):** casos 62, 63, 65 y 67 a 71. Además, en la testbed con F9:
+- **Brazos y agarre (29/11, pedido de Iñaki, sin jugar):** (1) persiguiendo pegado a paredes y
+  esquinas, el brazo estirado ya no se tiene que ver "partido": el codo dobla por su articulación
+  (`NemesisArmWallGuard`, eje aprendido del clip); (2) dejate atrapar de frente, de costado y
+  saliendo de un locker: los cuerpos se separan menos (sólo si quedaron a menos de 1,2 m), el
+  Nemesis gira de a poco y las manos cierran sobre los hombros. Si los codos se ven muy plegados,
+  subir `minPairDistance` en `SO_CaptureGrabConfig`. Detalle en `docs/CLAUDE.md`.
+- **Presencia del Director (12/11):** al dejar de perseguirte y sin verle los ojos, desaparece a un
+  spawn lejos; a los 5–12 s (60 %) se asoma delante tuyo con el peek; si pasan 25 s sin línea de
+  vista con él, sube la chance del peek.
+- **La Zona 2 entera:** resolver un sub-puzzle y ver que aparece fuera de vista y patrulla los tres
+  pisos. Cada `p2_*` presiona su zona (`zona2 este/oeste/centro`); el hub de ventilación es zona
+  segura; cruza al SUB_01 oeste por el link sobre el distribuidor.
+- **Entrada Mr. X de la SP3 (14/11):** sale al agarrar la bomba (`centrifugal_pump`). Medir dónde
+  aparece desde el fondo de la sala.
+- **Escondites (lockers de la Zona 2, 14/11):** casos 1–5, 11 y 17–21 (Fase 2), 34–36 y 38
+  (aguantar la respiración), 35, 39, 40 y 65 (memoria y elección por mapa), y 58 (el aviso).
+- **Búsqueda (mapa y etapa C):** casos 62, 63, 65, 67–71 y 77–84. Además:
   - la recta: dejate ver a 6 m y corré. Sigue en `Chasing` hasta unos 14 m y no se frena cuando F9
     dice ESTANCADO;
-  - la esquina: doblá a 4 o 5 m y seguí corriendo. Llega y sale sin quedarse quieto, y vuelve a
-    verte si seguís en el pasillo;
+  - la esquina: doblá a 4 o 5 m y seguí. Sale a buscar hacia donde ibas (F9: "tirando hacia donde
+    ibas") y vuelve a verte si seguís en el pasillo;
   - el sigilo: patrullando te nota a 7 m parado y a 3,5 m agachado;
-  - "estanca": una persecución larga alrededor de una mesa suma 1.
-- **Etapa C, búsqueda (05/10 y 07/10):** casos 77 a 84, y otra vez 62, 63, 65 y 67.
-- **Etapa B, titileo (05/10):** jugada. De los casos 72 a 76 quedó sin probar el 76.
-- [Fase 0](#fase-0--ajustes-sin-código): esperas distintas por waypoint en F9, y las seis zonas
-  del Director en F10.
-- [Fase 2](#fase-2--el-nemesis-sabe-de-escondites---construida-2109-sin-commitear-falta-jugarla):
-  casos 1–5, 11 y 17–21, en el *Hiding Lab* de la testbed (checklist H-1..H-10) o en `TestIñaki`.
-  *(Cambió: en el caso 1, "lo vio entrar" ahora llega a 14 m.)*
-- [Fase 2C](#fase-2c--aguantar-la-respiración-tiene-que-servir-independiente-primero---construida-2709-sin-commitear-falta-jugarla):
-  casos 34–36 y 38.
-- [Fase 2B parte 1](#fase-2b--creencia-fusionada-y-búsqueda-antes-de-la-3---partes-1-a-4-de-5-construidas):
-  no tiene casos propios; entra en "todos los casos de la 2B" de la etapa F.
-- [Fase 2B parte 2](#fase-2b--creencia-fusionada-y-búsqueda-antes-de-la-3---partes-1-a-4-de-5-construidas):
-  casos 23 y 27 en la testbed, y el 36 en `TestIñaki`. *(Cambió: el barrido se borró. Los casos 41
-  y 42 y el gizmo del barrido ya no aplican; el 23 ahora también vuelve a elegir cuando el lugar
-  pierde valor.)*
-- [Fase 2B parte 3](#fase-2b--creencia-fusionada-y-búsqueda-antes-de-la-3---partes-1-a-4-de-5-construidas):
-  casos 2, 9, 25, 34 y 43–48. F9: fila `búsqueda` ("tibia s/ventana", "se enfrió") y fila
-  `presión` (acecho, persistencia, "vuelta en N s"). El 45 (el Hub) en una escena con Hub.
-  *(Cambió: el tope de 30 s está apagado, `searchHardCap = 0`; el 43 y el 45 no valen como están.)*
-- [Arreglos del playtest del 27/09](#189-playtest-del-2709--ajustes): perderlo lejos (fuera del
-  oído) y ver que va al último punto, "tibia (sin contar)" en F9, y las puertas (una al costado del
-  pasillo, cerrársela en la cara, y las selladas del escape). *(Cambió: F9 ya no dice "yendo al
-  último punto"; ahora es `ancla:`.)*
-- [Fase 3](#fase-3--contar-sin-reaccionar): casos 10 y 49–54, con F9 abierto (filas `hábitos`,
-  `desbloquea` y `escondites`). Anotar cuántos de cada uno salen por partida, para ajustar los
-  umbrales de `SO_CounterplayRules` con datos. Escondites en `TestIñaki`; la persecución y el *Hide*
-  de F10, en la testbed. *(Cambió: "estanca" suma 1 por persecución; afecta el 52.)*
-- [Fase 4](#fase-4--persecución-estancada-independiente---construida-commit-9eba9b46-salvo-soltar-y-emboscar):
-  caso 7 *(mismo cambio)*. En la testbed, `Column_Loop` no tiene waypoints alrededor: sumar 2–3 o
-  probar en `Cover_Pasillo`.
-- [Fase 5](#fase-5--tensión-y-ritmo---construida-2209-sin-commitear-falta-jugarla): caso 9, y
-  *Pico de tensión* y *Saltar silencio* en F10.
-- [Fase 7](#fase-7--escalada-por-puzzles) (28/09): casos 56 y 57 en la testbed, con la sección
-  *ESCALATION* de F10 (*Tier +* / *Tier -* / *Auto*) y la fila `escalada` de F9. En una escena con
-  puzzles, resolver uno tiene que subir el nivel sin tocar F10.
-- [Fase 8 parte 2](#fase-8--bajadas-entre-pisos-independiente): casos 12–16 y 55, con F9 (fila
-  `bajada`), en el *Drop Lab* de la testbed: al sur de ENTRADA, por la puerta nueva de su pared
-  sur. Hasta que H1 lo rehaga.
-- [Voz y avisos](#162-lo-que-quedó-abierto) (28/09): caso 58 en el *Hiding Lab* (escondites) y 59
-  en la testbed. *Validate Hiding Spots* ya pasa en la testbed (9 escondites, 29/09); falta en
-  `TestIñaki`.
-- [Fase 2B parte 4](#fase-2b--creencia-fusionada-y-búsqueda-antes-de-la-3---partes-1-a-4-de-5-construidas)
-  (28/09): casos 22, 24–26, 28–33 y 37 en la testbed, con los señuelos puestos (ya están en la
-  escena), y el 60 (F9 fila `foco`: qué, cuánto vale y la pregunta que decidió). El 61 (el Director
-  te oye más lejos caminando) con una presión de F10.
-- [Fase 2D, la mitad del Nemesis](#fase-2d--memoria-de-escondites-después-de-la-2b) (28/09):
-  casos 35, 39 y 40 en el *Hiding Lab* de la testbed o en `TestIñaki` (escondites). Para el 39,
-  esconderse dos o tres veces en la misma mesa con él cerca, y después hacer ruido en esa zona.
-  Valen hasta que la etapa E cambie el sorteo.
-
-### Más adelante
-
-- **El "asomarse" antes de cambiar de piso** (caso 66 del plan perdido): sólo queda el nombre.
-- **La cabeza del modelo no gira con la mirada**, así que no se ve hacia dónde mira en la esquina.
-  Es trabajo de rig.
-- **Lo que quedó abierto del consejo** → [§16.2](#162-lo-que-quedó-abierto)
-  - La animación `Pull Out` con el SFX de la puerta (con ella se decide si 0.8 s alcanza). El aviso
-    audible al saber el escondite ya está (28/09, D34), con clip provisorio.
-  - Container en escenas que no hornean `Default`: pasarlo a `Props` o sumar un
-    `NavMeshModifierVolume` ([§14.4](#144-dónde-va-cada-pieza-nueva-del-plan)).
-  - Tests de Play mode: no hay ninguno. EditMode sí: 20 archivos en
-    `Assets/_Project/Tests/EditMode`. Los de la escalera y la creencia van en la etapa F.
-- **Decisiones abiertas** → [§11](#11-decisiones-abiertas)
-  - **D1** (captura o persecución al encontrarte escondido): a revisar con playtest y con la Fase 3.
-  - **D14** (detección por la espalda del locker, decidida 2 a 1) y **D17** (clavar la mirada en vez
-    de ir a mirar): a probar en playtest.
-  - **D15** (container dominante): no se toca por ahora; se revisa con los datos de la Fase 3.
-  - **D2** (romper escondites): necesita el arte del locker roto; va con la Fase 6.
-  - **D3** y **D4** (lo aprendido sobrevive a la captura y decae lento): recomendaciones para el
-    tracker de la Fase 3.
-  - **D6** (espiar con la cámara) y **D8** (dificultad seleccionable): recomendaciones sin decidir.
-  - **D9** y **D10** (bajadas): recomendaciones para las partes 1 y 3 de la Fase 8 (D11 y las
-    nuevas D29 y D30 ya están aplicadas). **D12** (entrada por una bajada): más adelante, fuera de
-    la Fase 8.
-- **Zona 2 con su Director** ([D25](#11-decisiones-abiertas)): el Nemesis ya se despierta ahí y
-  patrulla (20/10, ver Hecho); el Director ya tiene las zonas `zona2 oeste/centro/este` (y el hub seguro y SUB01 están en la escena, ver el Avance del 22/10); faltan sus disparadores de puzzle `p2_*`, que es decisión de diseño:
-  ([§14.2](#142-activar-el-director-en-zona1-fase-0-sin-código)), que hoy no cubren ningún waypoint de
-  la Zona 2. Lo que queda de la Zona 2:
-  - **Jugarla.** Llegar con F6 o por el escape, resolver un sub-puzzle y ver que aparece fuera de
-    vista, patrulla los tres pisos y baja por `Drop_Hueco02`.
-  - **El SUB_01 oeste está aislado:** tres `Pipes_vertical_long` (capa `Props`, 0.64 m) cruzan el
-    pasillo `DISTRIBUIDOR_N` a x≈201 y el agente sube 0.5 m. Ahí están el SP5 (switches) y la salida a
-    la zona 3. Sus cuatro waypoints esperan en `ROUTE SUB01 OESTE (sin conexion)`, apagada y fuera de
-    `NemesisZoneWake`. Cuando el pasillo conecte, se prende y se suma a la lista.
-  - **El hub de la Zona 2 no es zona segura:** no tiene `Safe Area` (`NavMeshModifierVolume` +
-    `SafeZoneMarker`) como el de Zona1. Ninguna ruta entra al `HUB_02`, pero nada se lo impide al
-    Nemesis cuando caza.
-  - **La escalada** llega al nivel más alto con los puzzles de Zona1 (D33): revisar los umbrales.
-- **Sueltos**
-  - Zona1 no tiene escondites puestos ni el blend en su `CinemachineBrain`
-    ([Fase 1](#fase-1--escondites-lado-jugador-prerrequisito---construida-commit-9eba9b46)).
-  - El cue de activación está enganchado (28/09), pero el SO `sfx_nemesis_activacion` sigue sin
-    clip. Lo usan el despertar por puzzle y el escape. Falta un clip propio para el aviso de
-    escondite, que hoy es `voice_chase` provisorio, igual que el gruñido de las bajadas
-    ([§1](#1-los-12-principios-contra-el-código), principio 7).
+  - un ruido tuyo cerca, a menos de 4 m: la investigación no se acorta por la distancia (DIS-002);
+  - una búsqueda que termina vacía: la primera vuelta de patrulla pasa cerca de donde quedó valor
+    (E3).
+- **Titileo (etapa B):** el caso 76, lo único que quedó sin probar.
+- **Creencia y foco (2B):** casos 2, 9, 23, 25, 27, 34 y 43–48. El 43 y el 45 no valen como están:
+  el tope de 30 s está apagado (`searchHardCap = 0`). Los de señuelos (22, 24, 26, 28–33, 37 y 60)
+  van en las salas de la testbed, que es donde hay señuelos. El 61 (el Director te oye más lejos
+  caminando), con una presión de F10.
+- **Hábitos (Fase 3):** casos 10 y 49–54, con las filas `hábitos`, `desbloquea` y `escondites` de
+  F9. Anotar cuántos de cada uno salen por partida para ajustar `SO_CounterplayRules`.
+- **Persecución estancada y `ChaseFlank` (Fase 4, G1):** caso 7, en `Column_Loop` de la testbed
+  (`Route_Columna`). En una recta no cambia nada.
+- **Ritmo y escalada (Fases 0, 5 y 7):** esperas distintas por waypoint en F9; casos 9, 56 y 57;
+  *Pico de tensión* y *Saltar silencio* en F10. Resolver un puzzle sube el nivel sin tocar F10.
+- **Voz y avisos:** caso 59 ("te perdí").
+- **Arreglos del playtest del 27/09:** perderlo lejos (fuera del oído) y ver que va al último punto
+  (F9: `ancla:`), y las puertas: una al costado del pasillo y cerrársela en la cara.
+- **Traza de la etapa A:** después de jugar, mirar las columnas `view_range`, `sight_miss` y
+  `lost_sight_why`, y las filas `sight`.
 
 ---
 
@@ -744,9 +464,46 @@ y los bloques de las fases terminadas, al final del [§9](#-hecho-fases-terminad
     bordes de agujero quedan como estaban. Con los pisos en `Default`, el oído del Nemesis los tomaba
     como paredes.
   - *Validate Navigation Setup* da todo en orden. El NavMesh lo rebakea Iñaki a mano.
+- ✅ **Avance del 22/10** (`ab31b69c`; lo que dependía del montacargas o de las bajadas se retiró
+  el 12/11):
+  - D1: el peldaño del montacargas pedía `BeliefAgeUnder(ElevatorCommitTime)`. D3: abandonar sólo con
+    una ruta completa a pie.
+  - E1 y E2: `Logic/SpotOpenRules.cs` con sus tests, `NemesisPossibilityMap.ShareInSpot`, los
+    tunables `spotMap*` y `NemesisHidingAwareness.ConsiderSpotsByMap`; `Investigating` ya no sortea
+    escondites (D38, D41).
+  - E3: la patrulla después de la caza se inclina hacia donde el mapa guarda valor
+    (`NemesisClusterPatrol.MapValueWeight`, `PatrolMapValueTests`).
+  - Etapa F, la parte de gizmos: el radio de la creencia (`drawBelief`) y el valor del mapa sobre cada
+    escondite.
+  - G1 `ChaseFlank` en `NemesisPursuit`, y `Route_Columna` (4 WP alrededor de `Column_Loop`) en la
+    testbed.
+  - El peek: fundido de 0,45 s, el guardia del brazo suelta de golpe, el brazo de agarre se decide
+    una vez y la mano sigue al jugador suavizada.
+  - El timer de asomarse cuando hace rato que no lo ves (bajó de 30 a 25 s el 12/11).
+  - Zona 2: las zonas de presión `zona2 oeste/centro/este`, el hub de ventilación como zona segura
+    (`Safe Area Zona 2 (Hub ventilacion)`), el `NavLink SUB01 Oeste` sobre el distribuidor con su
+    ruta, y F3 que completa `p2_sp1_calderas`.
+  - Etapa I: el §11 (D37 a D41), el §13 (casos 41 y 42 fuera y los demás corregidos), `CLAUDE.md` y
+    `Nemesis-System.md` sin el barrido, los comentarios del §19.8, y el handout retirado.
+- ✅ **Sin traversal y presencia del Director rehecha** (12/11, `0e83f370`):
+  - fuera el estado `Traversing`, el viaje en montacargas (`NemesisElevatorUser` pasó a
+    `NemesisLinkUser`: links simples y barreras) y las bajadas (`NemesisDropLink`, `DropPath`, el área
+    `NemesisDrop`, `Drop_Hueco02` y el Drop Lab);
+  - los predicados del montacargas y `ElevatorCommitTime` quedan en sus enums como retirados, y la
+    escalera pasó de 23 a 19 peldaños;
+  - presencia: al dejar de perseguirte desaparece siempre (`Vanish Chance` 1) si no le ves los ojos,
+    vuelve a asomarse a los 5–12 s (`Vanish Return Chance` 60 %), y el peek por "hace rato que no lo
+    ves" es a 25 s por pura línea de vista (`NemesisTension.PlayerHasLineOfSight`).
+- ✅ **Disparadores del Director en la Zona 2** (12–14/11): `p2_sp1_calderas` (zona este),
+  `p2_sp2_switches` y `p2_sp3_mechanism` (oeste), `p2_sp3_access_code` (centro, 0,7 / 60 s), y la
+  entrada Mr. X de la SP3 movida a *Item Triggers*, al agarrar la bomba (`centrifugal_pump`).
+- ✅ **Escondites en el nivel** (14/11, `78193ed5`): seis `HidingSpot_Locker` en
+  `---- GAMEPLAY ---- / Escondites Zona 2` (`z2_locker_*`), uno de llegada en el VESTIBULO_DESCENSO.
+  *Validate Hiding Spots*: "All good".
+- ✅ **El cue de activación tiene clip** (`SO_sfx_nemesis_activacion`).
 - ✅ **Decisiones tomadas** en el [§11](#11-decisiones-abiertas): D5, D13, D14, D20, D21, D22 (en el
   §17.6), D23, D24, D25, D26, D27, D28, D29, D30, D31, D32, D33, D34, D35, D36 y, del 05/10, D41 a D46; del 20/10, D47. Ya aplicadas, aunque la tabla no las marque: D7 y
-  D17 (Fase 2), D18 y D19 (2B parte 1), D11 (Fase 8); D16 la respondió el consejo.
+  D17 (Fase 2), D18 y D19 (2B parte 1), D11 (Fase 8); D16 la respondió el consejo; D3 y D4 quedaron aplicadas con la Fase 3 (el medidor sobrevive a la captura y decae −0,1/min). Descartadas el 12/11, sin montacargas ni bajadas: D9, D10, D12 y D42 a D44.
 
 ### Historial
 
@@ -1917,7 +1674,7 @@ Las fases construidas, en orden numérico. Lo que les falta jugar está en [Pend
 - ✅ Prioridad de habitación (pedido del 21/09): visto entrando a una habitación, los puntos de adentro
   van primero (`NemesisRooms` lee la habitación del nombre del piso, `<SALA>_Floor_<n>`, o del padre).
 - **Verificación:** casos 1–5, 11 y 17–21 del [§13](#13-casos-de-prueba), en TestIñaki (la testbed no
-  tiene escondites). Checklist completo: `docs/Checklist-NemesisTestbed.md`.
+  tiene escondites). Cómo se prueba: intro del [§13](#13-casos-de-prueba).
 - **Pendiente:**
   - Animación `Pull Out` (§15.5) y SFX de puerta: hoy el pull-out son 0.8 s de la animación de
     agarre. Con la animación, revisar si 0.8 s alcanza (el consejo propuso 1.2 s).
@@ -2282,10 +2039,34 @@ oído 15 m de tope; proximidad extrema 1.5 m; alcance de captura 1 m; búsqueda 
 
 ## 13. Casos de prueba
 
-En `Scenes/Dev/NemesisTestbed` (F9 HUD, F10 consola) y después en `WIRED_Zona1_Blockout` desde
-`Bootstrap`. Los de escondites (1–5, 11, 17–21) van en `TestIñaki.unity` → *Hiding Test Area*
-mientras la testbed no tenga escondites. El checklist completo de la testbed, paso a paso, está en
-`docs/Checklist-NemesisTestbed.md`.
+En la Zona 2: la del nivel (`WIRED_Zona1_Blockout` desde `Bootstrap`, F6 te lleva) o el *Zona 2 Lab*
+de `Scenes/Dev/NemesisTestbed`. El checklist de la testbed (`Checklist-NemesisTestbed.md`, del 21/09)
+se borró el 29/11. Lo que seguía valiendo de él está acá abajo; el resto eran casos del montacargas y
+de las bajadas, o números viejos.
+
+**Cómo se prueba en la testbed:**
+- **La escena activa** tiene que ser `NemesisTestbed`. Play pasa por `Bootstrap` y carga `Data` + el
+  grupo *TestNemesis*.
+- **F10 → *ESPACIO DE PRUEBA*:** *Zona 2* te lleva al hub del lab mirando al suroeste, y *Testbed* a
+  las salas propias. El botón mueve al jugador, el respawn de la captura y al Nemesis: le cambia rutas
+  y spawn points y lo despierta fuera de tu vista. No anda mientras estás escondido o agarrado, ni
+  mientras él agarra o cruza un link.
+- **El lab no trae** los puzzles ni los triggers del nivel (módulos, Architect, checkpoints). La
+  presión por puzzle se prueba con los botones de zona de F10.
+- **Las salas propias** sirven para lo que la Zona 2 no tiene:
+  - los señuelos (se prenden con E): la radio en SALA_LATERAL, la alarma en PASILLO_CARGA (se oye en
+    todo el nivel) y las cadenas en PASILLO_OESTE;
+  - `Column_Loop` con `Route_Columna`, para la persecución estancada y `ChaseFlank`;
+  - el *Hiding Lab*: escondites `tb_*` con cartel, de los tres tipos (locker, mesa, container).
+- **Herramientas:**
+  - F9 es el HUD; mientras está abierto escribe en `Logs/NemesisF9/`, y F7 deja una marca;
+  - F10 es la consola: las teclas numéricas fijan un estado, 0 lo suelta, y «Player onto the Nemesis»
+    te lleva hasta él;
+  - no toques F8 (explota un módulo) ni Y (congela al jugador);
+  - los gizmos se prenden en `NemesisGizmos` de la instancia; lo de Play se revierte, pero los SO
+    editados en Play quedan guardados.
+- **Antes de probar**, en Edit: *Validate Navigation Setup*, *Validate Hiding Spots* y *Validate
+  Ladder*. No hornees el NavMeshSurface de la testbed con Zona 1 abierta, porque la hornea adentro.
 
 | # | Situación | Esperado |
 |---|---|---|
@@ -2783,8 +2564,7 @@ bloqueante con la geometría real) y el 4 como el menos (tres premisas falsas).
 - `NemesisFreeRoam.AddSampledPoints` podría rechazar puntos con `|Δy| > 1` para no mezclar pisos en
   el barrido (C2 #3 / C3). Hoy lo mitiga la prioridad por habitación. **✅ Hecho (27/09, 2B parte
   2):** filtro de 1.5 m sobre el centro, en los puntos sorteados y en los waypoints.
-- Tests automáticos de Play mode (C4): el proyecto no tiene ninguno. El checklist
-  (`docs/Checklist-NemesisTestbed.md`) es el sustituto manual por ahora.
+- Tests automáticos de Play mode (C4): el proyecto no tiene ninguno, y no hacen falta (Iñaki, 29/11).
 
 ### 16.3 Lo que se descartó, y por qué
 
@@ -3884,7 +3664,7 @@ Salvedades:
   documentan el disco borrado (`SearchSweepRules`, `NemesisFreeRoam`); la 1703 dice "Fase 2a: it
   only watches", y las 1728–1730 listan las fases 2b–2e como "Next". También 365 y 1311–1312.
 - `Nemesis-System.md`: 226–233 y 241.
-- `Checklist-NemesisTestbed.md`: 71, 148, 157, 227, 311–312, 350–351 y 390.
+- `Checklist-NemesisTestbed.md` (borrado el 29/11): 71, 148, 157, 227, 311–312, 350–351 y 390.
 - Este plan, por sección y no por línea (las líneas se corren con cada edición): dos menciones en
   ✅ Hecho, una en la Fase 2D del §9, tres en el §12 y una en el §16.2. Se encuentran buscando
   `SearchSweepRules`, `NemesisFreeRoam` y "barrido".

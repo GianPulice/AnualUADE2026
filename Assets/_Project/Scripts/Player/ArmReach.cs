@@ -6,9 +6,11 @@ using UnityEngine;
 /// MonoBehaviour in it, so <see cref="PlayerGrabGesture"/> drives it every LateUpdate and an editor
 /// check can drive it too, on a prefab that is not running.
 ///
-/// The motion is the grab clip's own, baked into <see cref="SO_GrabGestureConfig"/>: the hand follows
-/// the clip's path (mirrored for the right arm) and is pulled toward the object by how far into the
-/// reach it is, so at the peak the hand is on the object and anywhere else it is on the clip's arc.
+/// The SHAPE of the motion is the grab clip's own, baked into <see cref="SO_GrabGestureConfig"/>: the
+/// hand follows the clip's path (mirrored for the right arm) and is pulled toward the object, so at
+/// the peak the hand is on the object and anywhere else it is on the clip's arc. The CLOCK is not the
+/// clip's: the caller says where on the path the hand is (<c>pathProgress</c>) and how far it has been
+/// pulled onto the object (<c>pull</c>), see <see cref="PlayerGrabGesture"/>.
 ///
 /// THE ARM CAN NEVER GO BEHIND THE BODY: the direction to the object is clamped to
 /// <see cref="SO_GrabGestureConfig.MaxAngleFromBody"/> either side of where the body faces, and past
@@ -33,12 +35,64 @@ public static class ArmReach
     }
 
     /// <summary>
-    /// Bends one arm for this frame. <paramref name="progress"/> is how far through the reach it is
-    /// (0 to 1). Does nothing when the weight comes to nothing (the reach lets go, or the very ends of
-    /// it, where the arm is the walking one). Returns that weight, for whoever wants to look at it.
+    /// Where the main reach starts (0 to 1): the last low point of the profile before its peak. The
+    /// clip lifts the arm a little and drops it again before it really reaches; that wind-up is what
+    /// read as hesitation, so the reach is played from here.
+    /// </summary>
+    public static float MainReachStart(AnimationCurve profile, float peakProgress)
+    {
+        if (profile == null || profile.length == 0) return 0f;
+
+        const int steps = 64;
+        int peakStep = Mathf.Clamp(Mathf.RoundToInt(peakProgress * steps), 0, steps);
+        float start = 0f;
+        float lowest = profile.Evaluate(0f);
+
+        // Walking back from the peak, the profile only falls until the dip; the first rise met on
+        // the way back is the end of the wind-up.
+        float previous = profile.Evaluate(peakStep / (float)steps);
+        for (int i = peakStep - 1; i >= 0; i--)
+        {
+            float u = i / (float)steps;
+            float value = profile.Evaluate(u);
+            if (value > previous + 1e-4f) break;
+            previous = value;
+            start = u;
+            lowest = value;
+        }
+
+        // A profile with no wind-up runs back to 0, which is the whole of it: fine.
+        return lowest < 0.5f ? start : 0f;
+    }
+
+    /// <summary>
+    /// How much of the reach survives the angle to the object, 0 to 1: 1 in front of the body, fading
+    /// to 0 past <see cref="SO_GrabGestureConfig.MaxAngleFromBody"/> over
+    /// <see cref="SO_GrabGestureConfig.LetGoDegrees"/>. Shared with the torso turn, so the body lets go
+    /// with the arm.
+    /// </summary>
+    public static float HeldByAngle(Transform body, Vector3 from, Vector3 target, SO_GrabGestureConfig config)
+    {
+        if (body == null || config == null) return 0f;
+
+        ArmReachIK.BodyAxes(body, out Vector3 right, out _, out Vector3 forward);
+        Vector3 toTarget = target - from;
+        float yaw = Mathf.Atan2(Vector3.Dot(toTarget, right), Vector3.Dot(toTarget, forward)) * Mathf.Rad2Deg;
+
+        float limit = config.MaxAngleFromBody;
+        return 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(limit, limit + config.LetGoDegrees, Mathf.Abs(yaw)));
+    }
+
+    /// <summary>
+    /// Bends one arm for this frame. <paramref name="pathProgress"/> is where on the clip's path the
+    /// hand is (0 to 1, the peak at <paramref name="peakProgress"/>), <paramref name="pull"/> how far
+    /// it has been taken from that path onto the object (1 = on it), <paramref name="weight"/> the
+    /// blend from the animated arm (0 = untouched). Returns the weight that was used, the angle limit
+    /// included, for the hand and the body to follow.
     /// </summary>
     public static float Apply(Transform body, Transform upper, Transform fore, Transform hand, bool isLeft,
-                              Vector3 target, float progress, float peakProgress, SO_GrabGestureConfig config)
+                              Vector3 target, float pathProgress, float peakProgress, float pull, float weight,
+                              SO_GrabGestureConfig config)
     {
         if (body == null || upper == null || fore == null || hand == null || config == null) return 0f;
 
@@ -61,30 +115,33 @@ public static class ArmReach
 
         // Past the limit the reach lets go: the arm goes back to the walking pose instead of being
         // dragged round to something beside or behind the body.
-        float limit = config.MaxAngleFromBody;
-        float held = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(limit, limit + config.LetGoDegrees, Mathf.Abs(yaw)));
-
-        // The blend at each end of the reach: from the walking pose onto the clip's path, and back.
-        float blend = Mathf.Max(0.0001f, config.ReachBlendSeconds / Mathf.Max(0.1f, config.ReachSeconds));
-        float envelope = Mathf.SmoothStep(0f, 1f, progress / blend)
-                       * Mathf.SmoothStep(0f, 1f, (1f - progress) / blend);
-        float weight = envelope * held;
+        weight *= HeldByAngle(body, shoulder, target, config);
         if (weight <= 0f) return 0f;
 
         // And while it does reach, it can only point in front: the direction is clamped to the limit,
         // so the hand has no way to go behind the shoulder, whatever the target does.
+        float limit = config.MaxAngleFromBody;
         float yawClamped = Mathf.Clamp(yaw, -limit, limit) * Mathf.Deg2Rad;
         float pitchClamped = Mathf.Clamp(pitch, -85f, 70f) * Mathf.Deg2Rad;
         Vector3 direction = right * (Mathf.Sin(yawClamped) * Mathf.Cos(pitchClamped))
                           + up * Mathf.Sin(pitchClamped)
                           + forward * (Mathf.Cos(yawClamped) * Mathf.Cos(pitchClamped));
-        Vector3 reachPoint = shoulder + direction * Mathf.Min(distance, armLength * config.MaxReachFraction);
+
+        // The wrist stops short of the spot by the hand: the fingers touch it. Out of reach, the arm
+        // straightens the rest of the way toward it.
+        float wristAt = Mathf.Max(0f, distance - config.WristStandoff);
+        float relaxed = armLength * config.MaxReachFraction;
+        float stretch = Mathf.Lerp(config.MaxReachFraction, Mathf.Max(config.MaxReachFraction, config.FullStretchFraction),
+                                   Mathf.Clamp01((wristAt - relaxed) / config.FullStretchOver));
+        float maxFraction = stretch;
+        Vector3 reachPoint = shoulder + direction * Mathf.Min(wristAt, armLength * maxFraction);
 
         Vector3 outward = isLeft ? -right : right;
         Vector3 defaultHint = Vector3.down * config.ElbowDown + outward * config.ElbowOut;
 
         Vector3 handTarget;
         Vector3 elbowHint;
+        pull = Mathf.Clamp01(pull);
 
         Vector3[] handPath = config.ReachHandPath;
         Vector3[] bendPath = config.ReachElbowBend;
@@ -94,12 +151,11 @@ public static class ArmReach
         {
             // The clip's hand and elbow at this moment, in the body's frame (the clip is the left arm;
             // the right one is its mirror image), scaled to this arm.
-            Vector3 handAt = ToWorld(Mirror(ArmReachIK.SamplePath(handPath, progress), isLeft), right, up, forward) * armLength;
-            Vector3 bendAt = ToWorld(Mirror(ArmReachIK.SamplePath(bendPath, progress), isLeft), right, up, forward) * armLength;
+            Vector3 handAt = ToWorld(Mirror(ArmReachIK.SamplePath(handPath, pathProgress), isLeft), right, up, forward) * armLength;
+            Vector3 bendAt = ToWorld(Mirror(ArmReachIK.SamplePath(bendPath, pathProgress), isLeft), right, up, forward) * armLength;
             Vector3 handAtPeak = ToWorld(Mirror(ArmReachIK.SamplePath(handPath, peakProgress), isLeft), right, up, forward) * armLength;
 
-            // From the clip's path toward the object, by how far into the reach it is.
-            float pull = Mathf.Clamp01(config.ReachProfile.Evaluate(progress));
+            // From the clip's path toward the object, by how far it has been pulled.
             handTarget = shoulder + handAt + (reachPoint - (shoulder + handAtPeak)) * pull;
 
             // The clip's own bend, with a trace of the default so a straight arm still has a side.
@@ -107,13 +163,13 @@ public static class ArmReach
         }
         else
         {
-            // No baked path: straight to the object, by the profile.
+            // No baked path: straight to the object.
             handTarget = reachPoint;
             elbowHint = defaultHint;
-            weight *= Mathf.Clamp01(config.ReachProfile.Evaluate(progress));
+            weight *= pull;
         }
 
-        ArmReachIK.Apply(upper, fore, hand, handTarget, elbowHint, config.MaxReachFraction, weight);
+        ArmReachIK.Apply(upper, fore, hand, handTarget, elbowHint, maxFraction, weight);
         return weight;
     }
 

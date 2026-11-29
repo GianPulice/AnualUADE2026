@@ -20,15 +20,26 @@ using UnityEngine.AI;
 /// ── WHAT IT DOES ───────────────────────────────────────────────────────────
 ///
 /// Over the first <see cref="SO_CaptureGrabConfig.AlignSeconds"/>, before the hands arrive:
-///   - the Nemesis backs off along the line between the two, as far as its NavMesh has room. It
-///     goes first: the ground behind it is the ground it has just come over;
-///   - whatever it could not give, the player is moved forward — over the NavMesh as well, so
-///     nobody ends up in a wall or off a ledge. With no room on either side the pair plays closer
-///     than it was animated rather than through geometry;
-///   - the player's model turns to face the Nemesis (the model, not the root: see
-///     NemesisCatchState.FaceEachOther);
+///   - a pair between <see cref="SO_CaptureGrabConfig.MinPairDistance"/> and Pair Distance is left
+///     where it is. Closer than the minimum, the Nemesis backs off along the line between the two,
+///     as far as its NavMesh has room (it goes first: the ground behind it is the ground it has
+///     just come over), and whatever it could not give, the player is moved forward — over the
+///     NavMesh as well, so nobody ends up in a wall or off a ledge. Further than Pair Distance (a
+///     hiding spot's exit pose), the Nemesis steps in;
+///   - both turn to face each other over that time: the player's model (not the root: see
+///     NemesisCatchState.FaceEachOther) and the Nemesis, which that state snaps round on the frame
+///     of the capture and this puts back and turns;
 ///   - the player's Animator crossfades into Grabbed on the frame of the capture, which is the
 ///     frame the Nemesis's own goes into Catch.
+///
+/// And for as long as the grab lasts, the Nemesis's wrists are aimed at the player (29/11, Iñaki:
+/// "the Nemesis's grab of the player is rough"). The clip holds the player's shoulders only at Pair
+/// Distance, and the capture fires inside a metre with the Nemesis braking at 0.6 m: every grab
+/// used to be slid out to 1.69 m in 0.35 s. Now each wrist keeps the clip's own path relative to
+/// where the player would stand at Pair Distance, moved by where the player really stands
+/// (<see cref="AimGrip"/>), bent with the arm wall guard's hinge-aware solve
+/// (<see cref="NemesisArmWallGuard.TryReachWrist"/>), blended in over
+/// <see cref="SO_CaptureGrabConfig.GripAimSeconds"/> so the hands close on the player.
 ///
 /// ── WHAT IT IS NOT ─────────────────────────────────────────────────────────
 ///
@@ -56,12 +67,16 @@ public class CaptureGrabStaging : MonoBehaviour
     // A gap smaller than this is not worth moving anybody for.
     private const float MinGap = 0.02f;
 
+    // Metres the grip follows a height difference between the two (a step, a ramp), at most.
+    private const float MaxGripLift = 0.5f;
+
     private struct Plan
     {
         public bool MoveNemesis, MovePlayer;
         public Vector3 NemesisStart, NemesisTarget;
         public Vector3 PlayerStart, PlayerTarget;
         public Quaternion PlayerFacing;
+        public Quaternion NemesisFrom, NemesisFacing;
     }
 
     private PlayerStateManager player;
@@ -152,9 +167,12 @@ public class CaptureGrabStaging : MonoBehaviour
     private async UniTaskVoid StageAsync(CancellationToken token)
     {
         // Read now, inside the event: NemesisCatchState snaps the model round to face the Nemesis
-        // right after it. The turn is replayed from here instead, over the align time.
+        // right after it, and the Nemesis round to face the player. Both turns are replayed from
+        // here instead, over the align time.
         Transform body = player.PlayerBody;
         Quaternion startFacing = body != null ? body.rotation : player.transform.rotation;
+        Quaternion nemesisFrom = nemesis.transform.rotation;
+        float elapsedTotal = 0f;
 
         try
         {
@@ -165,24 +183,26 @@ public class CaptureGrabStaging : MonoBehaviour
             await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
 
             plan = MakePlan();
+            plan.NemesisFrom = nemesisFrom;
+            plan.NemesisFacing = nemesis.transform.rotation;
             hasPlan = true;
             float duration = config.AlignSeconds;
-            float elapsed = 0f;
 
+            // Every LastUpdate of the grab: after both Animators and every LateUpdate (the arm wall
+            // guard stands down for Catch and gives the arms back there), before the frame renders.
             while (IsCapturing())
             {
-                float t = duration > 0f ? Mathf.Clamp01(elapsed / duration) : 1f;
-                Apply(plan, startFacing, t * t * (3f - 2f * t));
-                if (t >= 1f) break;
+                float t = duration > 0f ? Mathf.Clamp01(elapsedTotal / duration) : 1f;
+                if (elapsedTotal <= duration + Time.deltaTime) Apply(plan, startFacing, t * t * (3f - 2f * t));
+
+                AimGrip(elapsedTotal);
 
                 await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
 
                 // Scaled, like the two Animators: the hands close at a time of the clip, and a
                 // pause has to hold the bodies with it.
-                elapsed += Time.deltaTime;
+                elapsedTotal += Time.deltaTime;
             }
-
-            await UniTask.WaitWhile(IsCapturing, PlayerLoopTiming.LastUpdate, token);
         }
         catch (OperationCanceledException)
         {
@@ -248,7 +268,9 @@ public class CaptureGrabStaging : MonoBehaviour
         bool nemesisFree = nemesis.IsAgentReady;
         bool playerFree = !player.IsCarriedByPlatform;
 
-        float gap = config.PairDistance - current;
+        // Between the minimum and Pair Distance nobody moves: the hands are aimed at the player
+        // (AimGrip). Only a pair closer than the minimum is spaced, and only up to it.
+        float gap = config.MinPairDistance - current;
         if (gap > MinGap)
         {
             float back = nemesisFree ? NemesisRoom(-axis, gap) : 0f;
@@ -257,11 +279,11 @@ public class CaptureGrabStaging : MonoBehaviour
             float rest = gap - back;
             if (rest > MinGap && playerFree) made.PlayerTarget = playerAt + axis * PlayerRoom(playerAt, axis, rest);
         }
-        else if (gap < -MinGap && nemesisFree)
+        else if (current - config.PairDistance > MinGap && nemesisFree)
         {
             // Further apart than the arms reach, which a hiding spot's exit pose can be: the
             // Nemesis steps in.
-            made.NemesisTarget = nemesisAt + axis * NemesisRoom(axis, -gap);
+            made.NemesisTarget = nemesisAt + axis * NemesisRoom(axis, current - config.PairDistance);
         }
 
         made.MoveNemesis = (made.NemesisTarget - nemesisAt).sqrMagnitude > MinGap * MinGap;
@@ -323,6 +345,51 @@ public class CaptureGrabStaging : MonoBehaviour
         // After TeleportTo, which points the model down the root's forward.
         Transform body = player.PlayerBody;
         if (body != null) body.rotation = Quaternion.Slerp(startFacing, plan.PlayerFacing, amount);
+
+        nemesis.transform.rotation = Quaternion.Slerp(plan.NemesisFrom, plan.NemesisFacing, amount);
+    }
+
+    // ── The grip ────────────────────────────────────────────────────────────
+
+    private NemesisArmWallGuard gripGuard;
+
+    /// <summary>
+    /// Aims the Nemesis's wrists at the player for this frame. E_KillPlayer's hands hold the
+    /// player's shoulders when the player stands Pair Distance ahead of the Nemesis, facing it, on
+    /// the same floor: so each wrist keeps the clip's own path, moved by how far the player really
+    /// is from that spot. Relative, not a fixed target on the player's bones, so the reach, the
+    /// close at 0.63 s and the lift stay the clip's; the player's Grabbed clip lifts the body by the
+    /// same amount on the same frames.
+    /// </summary>
+    private void AimGrip(float elapsed)
+    {
+        if (gripGuard == null)
+        {
+            Animator nemesisAnimator = nemesis.AnimController;
+            gripGuard = nemesisAnimator != null ? nemesisAnimator.GetComponent<NemesisArmWallGuard>() : null;
+            if (gripGuard == null) return;
+        }
+
+        Transform nemesisBody = NemesisBody;
+        Vector3 forward = Vector3.ProjectOnPlane(nemesisBody.forward, Vector3.up);
+        if (forward.sqrMagnitude < 1e-6f) return;
+        forward.Normalize();
+
+        Vector3 authored = nemesisBody.position + forward * config.PairDistance;
+        Vector3 shift = player.transform.position - authored;
+        shift.y = Mathf.Clamp(shift.y, -MaxGripLift, MaxGripLift);
+        shift = Vector3.ClampMagnitude(shift, config.MaxGripShift);
+        if (shift.sqrMagnitude < MinGap * MinGap) return;
+
+        float u = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, config.GripAimSeconds));
+        float weight = u * u * (3f - 2f * u);
+        if (weight <= 0f) return;
+
+        for (int i = 0; i < gripGuard.ArmCount; i++)
+        {
+            if (!gripGuard.TryGetArmBones(i, out _, out _, out Transform wrist)) continue;
+            gripGuard.TryReachWrist(i, wrist.position + shift, weight);
+        }
     }
 
     /// <summary>

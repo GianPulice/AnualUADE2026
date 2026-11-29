@@ -56,7 +56,9 @@ public class SocketEmissionShift : MonoBehaviour
     [SerializeField, Min(0.01f)] private float flickerDuration = 0.12f;
 
     [Header("Outside the safe zone")]
-    [Tooltip("Cap these zones while the player is outside the safe zone (the Hub, see SafeZoneMarker). " +
+    [Tooltip("Cap these zones while the player is outside the safe zone (the Hub, see SafeZoneMarker) " +
+             "and while the player is closer than the vision fog's start distance (full colour only " +
+             "from its end distance on, so up close the glow does not bloom into a white blob). " +
              "Turn it on when the zones glow far above 1: that glow survives the vision fog and " +
              "reads from across the level. Off = always the full colour.")]
     [SerializeField] private bool dimOutsideSafeZone;
@@ -129,7 +131,9 @@ public class SocketEmissionShift : MonoBehaviour
             Transform player = PlayerRegistry.CurrentTransform;
             if (player == null) return;
 
-            _zoneTarget = IsInsideSafeZone(player.position) ? 1f : 0f;
+            // Full colour only inside the safe zone AND far enough for the vision fog to eat most
+            // of it: up close nothing attenuates a glow this strong, so it blooms into a white blob.
+            _zoneTarget = IsInsideSafeZone(player.position) ? FogDistanceWeight(player.position) : 0f;
 
             // First reading snaps: a level that starts with the player outside must not open on a
             // fade out of the full glow.
@@ -150,6 +154,23 @@ public class SocketEmissionShift : MonoBehaviour
 
         // A running shift writes every step on its own and picks up the new weight there.
         if (_routine == null) WriteAll();
+    }
+
+    /// <summary>
+    /// 0 while the player is within the vision fog's clear range of this socket (its start distance),
+    /// 1 from the fog's end distance on, smooth in between. The fog only attenuates what lies past
+    /// its start, so the huge HDR glow is needed only out there; closer it is what blows the screen
+    /// out. With no fog active (end ≤ start) there is nothing to compensate: always 0 (capped).
+    /// </summary>
+    private float FogDistanceWeight(Vector3 playerPosition)
+    {
+        float start = Shader.GetGlobalFloat(VisionFogState.Ids.VisionStart);
+        float end   = Shader.GetGlobalFloat(VisionFogState.Ids.VisionEnd);
+        if (end <= start + 0.001f) return 0f;
+
+        Vector3 delta = transform.position - playerPosition;
+        delta.y = 0f;   // The fog measures distance on the ground plane, like the shader.
+        return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(start, end, delta.magnitude));
     }
 
     // A scene without safe-zone volumes (a test scene) counts as inside: nothing to dim against.
@@ -235,14 +256,14 @@ public class SocketEmissionShift : MonoBehaviour
         if (!dimOutsideSafeZone || _zoneWeight >= 1f) return color;
 
         float peak = Mathf.Max(color.r, Mathf.Max(color.g, color.b));
-        Color capped = color;
-        if (peak > outsideSafeZoneIntensity)
-        {
-            capped = color * (outsideSafeZoneIntensity / peak);
-            capped.a = color.a;
-        }
+        if (peak <= outsideSafeZoneIntensity) return color;
 
-        return Color.Lerp(capped, color, _zoneWeight);
+        // Blended in log space: the glow spans two orders of magnitude (2.4 to 1367), so a linear
+        // blend would already be ~10× the cap a few percent into the fade and bloom at its edge.
+        float ratio = outsideSafeZoneIntensity / peak;
+        Color result = color * Mathf.Pow(ratio, 1f - _zoneWeight);
+        result.a = color.a;
+        return result;
     }
 
     private static Material GetMaterial(Target target)

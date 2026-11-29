@@ -13,14 +13,19 @@ MonoBehaviour:
   m_Name: SO_HangingCloth_Curtain
   m_EditorClassIdentifier: Assembly-CSharp::SO_HangingClothConfig
   maxSwing: 0.8
-  maxStretch: 1.1
+  maxStretch: 1.15
   gravity: 9.81
-  damping: 0.985
-  restPull: 0.03
+  damping: 0.99
+  restPull: 0.015
   iterations: 6
-  bodyFriction: 0.35
+  bodyFriction: 0.5
   thickness: 0.05
-  maxSpeed: 6
+  maxSpeed: 8
+  collideWithScenery: 1
+  sceneryMask:
+    serializedVersion: 2
+    m_Bits: 6153
+  sceneryMargin: 0.04
   particleSpacing: 0.25
   wakeDistance: 0.8
   recalculateNormals: 1

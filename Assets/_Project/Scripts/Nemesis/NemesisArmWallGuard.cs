@@ -46,9 +46,18 @@ using UnityEngine.AI;
 /// without needing it; it is dropped at once only for one that is needed more.
 ///
 /// Each pose is a two-bone solve: the shoulder and the elbow are turned so the wrist lands where
-/// it is wanted, with the elbow pointing back the way the dragging arm's does (while it walks,
-/// behind it is where it has just been). Nothing is scaled and the hand keeps the pose the clip
-/// gave it. The fingers are kept on the floor rather than under it: measured on their bones once
+/// it is wanted. Nothing is scaled and the hand keeps the pose the clip gave it.
+///
+/// THE ELBOW FOLDS ABOUT ITS HINGE (29/11, Iñaki: "the arm looks broken in half while it chases").
+/// The elbow used to be pointed by blending the clip's elbow toward "straight back" and the bones
+/// turned by the shortest arc, which knows nothing of which way the joint folds. Replayed on E_Walk
+/// on the prefab, the half-lowered poses (a quarter, half, three quarters down: the ones a stride
+/// beside a wall holds) folded the stretched front arm 60 to 129 degrees off its hinge, sideways or
+/// backwards, and the dragging arm up to 67. Now the hinge is learned off the clip itself (the axis
+/// the forearm folds about, in the upper arm's own frame, read on the frames where the elbow is
+/// clearly bent: see <see cref="LearnHinge"/>), the elbow is placed where that hinge puts it, and the
+/// upper arm is rolled about its own length so the hinge stands square to the plane the arm bends
+/// in. Until a hinge is learned the old pointing is used. The fingers are kept on the floor rather than under it: measured on their bones once
 /// the arm is posed, and the wrist raised by what they would sink.
 ///
 /// THE SOLVE RUNS IN THE MODEL'S OWN SPACE, not in the world. The model is scaled unevenly
@@ -101,6 +110,11 @@ public class NemesisArmWallGuard : MonoBehaviour
         [System.NonSerialized] internal Quaternion shoulderAnimated, elbowAnimated;
         [System.NonSerialized] internal Quaternion shoulderWritten, elbowWritten;
         [System.NonSerialized] internal bool hasWritten;
+
+        // The elbow's hinge, in the upper arm's own frame (model-space rotations): the axis the
+        // forearm folds about. Learned off the clip, see LearnHinge.
+        [System.NonSerialized] internal Vector3 hingeLocal;
+        [System.NonSerialized] internal bool hasHinge;
 
         // The ends of the fingers (the bones under the wrist with nothing under them), and this
         // frame's stretch from the wrist to each fingertip, in model space.
@@ -206,6 +220,27 @@ public class NemesisArmWallGuard : MonoBehaviour
 
     private const float DefaultBodyHeight = 2f;
 
+    // The hinge is only read off a frame where the elbow is bent at least this much: on a nearly
+    // straight arm the fold's axis is noise.
+    private const float MinBendToLearn = 20f;
+
+    // How much each new reading moves the learned hinge: it is one axis of the rig, so the readings
+    // only average out the clip's own slop.
+    private const float HingeLearnRate = 0.2f;
+
+    // An animated elbow bent less than this is treated as straight: its own pointing says nothing,
+    // and the hinge's is used from the first lowering on.
+    private const float StraightBelow = 15f;
+
+    // The most the upper arm is rolled about its own length to square the hinge, in degrees.
+    private const float MaxRoll = 75f;
+
+    // Times the elbow is placed and the hinge carried with the swing (see Bend). Three settle it.
+    private const int HingePasses = 3;
+
+    // Degrees past which the upper arm's swing is made in two halves (see Swing).
+    private const float SplitSwingAbove = 120f;
+
     private const int MaxHits = 16;
     private readonly RaycastHit[] hits = new RaycastHit[MaxHits];
 
@@ -234,6 +269,29 @@ public class NemesisArmWallGuard : MonoBehaviour
         shoulder = arms[armIndex].shoulder;
         elbow = arms[armIndex].elbow;
         tip = arms[armIndex].tip;
+        return true;
+    }
+
+    /// <summary>
+    /// Bends one arm so its wrist goes to <paramref name="wristWorld"/>, by <paramref name="weight"/>
+    /// (0 = as it is now), with the same solve the guard uses: the elbow folds about the hinge it has
+    /// learned off the clip. For whoever aims the hands on purpose while the guard stands down (the
+    /// capture's grip, <see cref="CaptureGrabStaging"/>). Call it after this component's LateUpdate.
+    /// </summary>
+    public bool TryReachWrist(int armIndex, Vector3 wristWorld, float weight)
+    {
+        if (arms == null || armIndex < 0 || armIndex >= arms.Length || !IsUsable(arms[armIndex])) return false;
+        if (weight <= 0f) return true;
+
+        Arm arm = arms[armIndex];
+        Vector3 shoulder = ToModel(arm.shoulder.position);
+        Vector3 elbow = ToModel(arm.elbow.position);
+        Vector3 wrist = ToModel(arm.tip.position);
+        Vector3 wanted = Vector3.Lerp(wrist, ToModel(wristWorld), Mathf.Clamp01(weight));
+
+        Bend(shoulder, elbow, wrist, wanted, Vector3.back, HingeNow(arm), Mathf.Clamp01(weight),
+             out Vector3 elbowAt, out Vector3 wristAt);
+        Apply(arm, elbowAt, wristAt);
         return true;
     }
 
@@ -322,6 +380,7 @@ public class NemesisArmWallGuard : MonoBehaviour
 
             // Measured on the pose the Animator gave, not on the one lowered last frame.
             RestoreAnimated(arm);
+            LearnHinge(arm);
 
             Vector3 shoulder = ToModel(arm.shoulder.position);
             Vector3 elbow = ToModel(arm.elbow.position);
@@ -360,7 +419,7 @@ public class NemesisArmWallGuard : MonoBehaviour
                 arm.shoulder.localRotation = arm.shoulderAnimated;
                 arm.elbow.localRotation = arm.elbowAnimated;
 
-                Solve(shoulder, elbow, wrist, pose, lift, out Vector3 elbowAt, out Vector3 wristAt, out Quaternion _);
+                Solve(arm, shoulder, elbow, wrist, pose, lift, out Vector3 elbowAt, out Vector3 wristAt, out Quaternion _);
                 Apply(arm, elbowAt, wristAt);
 
                 // Fingers on the floor, not under it. Scaled by how far down the arm is, so the
@@ -444,6 +503,66 @@ public class NemesisArmWallGuard : MonoBehaviour
 
     private Vector3 ToWorld(Vector3 model) => transform.TransformPoint(model);
 
+    // A bone's rotation in the model's own frame, where the positions above live.
+    private Quaternion ModelRotation(Transform bone) => Quaternion.Inverse(transform.rotation) * bone.rotation;
+
+    // ── The elbow's hinge ───────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Reads the elbow's fold axis off the pose the Animator has just given, when the elbow is bent
+    /// enough for it to mean something, and keeps it in the upper arm's own frame: it is a property of
+    /// the rig, the same on every frame. A reading that points the other way (the clip bending the
+    /// elbow backwards for a frame) is left out.
+    /// </summary>
+    private void LearnHinge(Arm arm)
+    {
+        Vector3 shoulder = ToModel(arm.shoulder.position);
+        Vector3 elbow = ToModel(arm.elbow.position);
+        Vector3 wrist = ToModel(arm.tip.position);
+        Vector3 upper = elbow - shoulder;
+        Vector3 fore = wrist - elbow;
+        if (Vector3.Angle(upper, fore) < MinBendToLearn) return;
+
+        Vector3 reading = Quaternion.Inverse(ModelRotation(arm.shoulder)) * Vector3.Cross(upper, fore).normalized;
+        if (!arm.hasHinge)
+        {
+            arm.hingeLocal = reading;
+            arm.hasHinge = true;
+            return;
+        }
+
+        if (Vector3.Dot(reading, arm.hingeLocal) <= 0f) return;
+        arm.hingeLocal = Vector3.Slerp(arm.hingeLocal, reading, HingeLearnRate).normalized;
+    }
+
+    /// <summary>
+    /// The turn that takes the upper arm from <paramref name="from"/> to <paramref name="to"/>. The
+    /// shortest arc, except for a swing past <see cref="SplitSwingAbove"/> degrees (an arm stretched
+    /// ahead drawn back beside the hip), which goes in two halves through the point under the
+    /// shoulder: the shortest arc between two nearly opposite directions turns about whatever axis
+    /// the rounding picks, and carried the elbow's hinge with it to anywhere.
+    /// </summary>
+    private static Quaternion Swing(Vector3 from, Vector3 to)
+    {
+        if (Vector3.Angle(from, to) <= SplitSwingAbove) return Quaternion.FromToRotation(from, to);
+
+        Vector3 a = from.normalized;
+        Vector3 b = to.normalized;
+        Vector3 mid = a + b;
+        if (mid.sqrMagnitude < 0.25f)
+        {
+            // Nearly opposite: down, as far as it is not along the arm.
+            mid = Vector3.ProjectOnPlane(Vector3.down, a);
+            if (mid.sqrMagnitude < 1e-6f) mid = Vector3.ProjectOnPlane(Vector3.forward, a);
+        }
+
+        return Quaternion.FromToRotation(mid, b) * Quaternion.FromToRotation(a, mid);
+    }
+
+    /// <summary>The hinge on the current pose, in model space; zero while none is learned.</summary>
+    private Vector3 HingeNow(Arm arm) =>
+        arm.hasHinge ? ModelRotation(arm.shoulder) * arm.hingeLocal : Vector3.zero;
+
     // ── The pose ────────────────────────────────────────────────────────────────────────
 
     /// <summary>How long a pose is kept after the frame stopped needing it: a cycle of the clip
@@ -519,7 +638,7 @@ public class NemesisArmWallGuard : MonoBehaviour
     /// the elbow, the wrist, the middle of each bone and every fingertip. 0 = none of it.</summary>
     private float Beyond(Arm arm, Vector3 shoulder, Vector3 elbow, Vector3 wrist, Vector3 pose)
     {
-        Solve(shoulder, elbow, wrist, pose, 0f, out Vector3 elbowAt, out Vector3 wristAt, out Quaternion handTurn);
+        Solve(arm, shoulder, elbow, wrist, pose, 0f, out Vector3 elbowAt, out Vector3 wristAt, out Quaternion handTurn);
 
         float beyond = Past(ToWorld((shoulder + elbowAt) * 0.5f), armRadius) +
                        Past(ToWorld(elbowAt), armRadius) +
@@ -537,7 +656,7 @@ public class NemesisArmWallGuard : MonoBehaviour
     /// drawn back, z how far drawn in — and how the hand has turned with them. At x = 0 it is the
     /// animated pose, untouched. <paramref name="lift"/> raises the lowered wrist, in metres.
     /// </summary>
-    private void Solve(Vector3 shoulder, Vector3 elbow, Vector3 wrist, Vector3 pose, float lift,
+    private void Solve(Arm arm, Vector3 shoulder, Vector3 elbow, Vector3 wrist, Vector3 pose, float lift,
                        out Vector3 elbowAt, out Vector3 wristAt, out Quaternion handTurn)
     {
         if (pose.x <= 0f)
@@ -565,9 +684,9 @@ public class NemesisArmWallGuard : MonoBehaviour
                             + right * restAcross + forward * restAhead;
         Vector3 wanted = Vector3.Lerp(wrist, ToModel(restWorld), pose.x);
 
-        // The elbow goes straight back, like the dragging arm's: out to the side it is the first
-        // thing into the wall of a corridor.
-        Bend(shoulder, elbow, wrist, wanted, Vector3.back, pose.x, out elbowAt, out wristAt);
+        // The elbow goes where its hinge folds it. With no hinge learned yet, straight back, like the
+        // dragging arm's: out to the side it is the first thing into the wall of a corridor.
+        Bend(shoulder, elbow, wrist, wanted, Vector3.back, HingeNow(arm), pose.x, out elbowAt, out wristAt);
 
         // The hand turns with the two bones that are turned, exactly as Apply turns them.
         Quaternion atShoulder = Quaternion.FromToRotation(elbow - shoulder, elbowAt - shoulder);
@@ -578,11 +697,12 @@ public class NemesisArmWallGuard : MonoBehaviour
     /// <summary>
     /// Two-bone solve: where the elbow has to be for the wrist to reach <paramref name="wanted"/>
     /// with both segments keeping their length. The elbow starts pointing where the animation has
-    /// it and turns towards <paramref name="pole"/> as <paramref name="blend"/> goes to 1, so at
-    /// 0 the result is the animated pose exactly.
+    /// it and turns, as <paramref name="blend"/> goes to 1, to where <paramref name="hinge"/> (model
+    /// space, the elbow's fold axis on the animated pose) folds it — or toward
+    /// <paramref name="pole"/> when no hinge is known. At 0 the result is the animated pose exactly.
     /// </summary>
     private static void Bend(Vector3 shoulder, Vector3 elbow, Vector3 wrist, Vector3 wanted, Vector3 pole,
-                             float blend, out Vector3 elbowAt, out Vector3 wristAt)
+                             Vector3 hinge, float blend, out Vector3 elbowAt, out Vector3 wristAt)
     {
         float upper = (elbow - shoulder).magnitude;
         float fore = (wrist - elbow).magnitude;
@@ -596,14 +716,37 @@ public class NemesisArmWallGuard : MonoBehaviour
         float radius = Mathf.Sqrt(Mathf.Max(0f, upper * upper - along * along));
 
         Vector3 animated = Vector3.ProjectOnPlane(elbow - shoulder, axis);
-        Vector3 lowered = Vector3.ProjectOnPlane(pole, axis);
-        Vector3 pointing = Vector3.Slerp(animated.sqrMagnitude > 1e-6f ? animated.normalized : lowered.normalized,
-                                         lowered.sqrMagnitude > 1e-6f ? lowered.normalized : animated.normalized,
-                                         blend);
-        pointing = Vector3.ProjectOnPlane(pointing, axis);
-        pointing = pointing.sqrMagnitude > 1e-6f ? pointing.normalized : Vector3.zero;
 
-        elbowAt = shoulder + axis * along + pointing * radius;
+        // A clip arm that is nearly straight says nothing about where its elbow points (that is where
+        // the old blend flipped): the hinge takes over from the first lowering on.
+        bool hasHinge = hinge.sqrMagnitude > 1e-6f;
+        if (hasHinge && Vector3.Angle(elbow - shoulder, wrist - elbow) < StraightBelow && blend > 0f)
+            blend = 1f;
+
+        // The hinge rides on the upper arm, and the upper arm is about to swing: the elbow is placed,
+        // the hinge is carried along with that swing, and the elbow placed again, so it is where the
+        // hinge folds it once the arm is where it is going.
+        Vector3 carried = hinge;
+        elbowAt = elbow;
+        for (int pass = 0; pass < HingePasses; pass++)
+        {
+            // For an elbow on the circle at p the arm's fold axis is p x axis, so the elbow that
+            // folds about the hinge sits at axis x hinge.
+            Vector3 byHinge = hasHinge ? Vector3.ProjectOnPlane(Vector3.Cross(axis, carried), axis) : Vector3.zero;
+            Vector3 lowered = byHinge.sqrMagnitude > 1e-6f ? byHinge : Vector3.ProjectOnPlane(pole, axis);
+
+            Vector3 pointing = Vector3.Slerp(animated.sqrMagnitude > 1e-6f ? animated.normalized : lowered.normalized,
+                                             lowered.sqrMagnitude > 1e-6f ? lowered.normalized : animated.normalized,
+                                             blend);
+            pointing = Vector3.ProjectOnPlane(pointing, axis);
+            pointing = pointing.sqrMagnitude > 1e-6f ? pointing.normalized : Vector3.zero;
+
+            elbowAt = shoulder + axis * along + pointing * radius;
+            if (!hasHinge) break;
+
+            carried = Swing(elbow - shoulder, elbowAt - shoulder) * hinge;
+        }
+
         wristAt = shoulder + axis * reach;
     }
 
@@ -617,8 +760,25 @@ public class NemesisArmWallGuard : MonoBehaviour
         Quaternion toModel = Quaternion.Inverse(frame);
 
         Vector3 shoulder = ToModel(arm.shoulder.position);
-        Quaternion turn = Quaternion.FromToRotation(ToModel(arm.elbow.position) - shoulder, elbowAt - shoulder);
+        Quaternion turn = Swing(ToModel(arm.elbow.position) - shoulder, elbowAt - shoulder);
         arm.shoulder.rotation = frame * turn * toModel * arm.shoulder.rotation;
+
+        // Rolled about its own length so the elbow's hinge stands square to the plane the arm is
+        // about to fold in. Rolling the upper arm leaves the elbow where it is; the forearm's turn
+        // below then folds it about the hinge, the one way an elbow folds.
+        if (arm.hasHinge)
+        {
+            Vector3 along = elbowAt - shoulder;
+            Vector3 wantedHinge = Vector3.Cross(along, wristAt - elbowAt);
+            Vector3 hingeNow = ModelRotation(arm.shoulder) * arm.hingeLocal;
+            Vector3 from = Vector3.ProjectOnPlane(hingeNow, along);
+            Vector3 to = Vector3.ProjectOnPlane(wantedHinge, along);
+            if (from.sqrMagnitude > 1e-8f && to.sqrMagnitude > 1e-8f)
+            {
+                float roll = Mathf.Clamp(Vector3.SignedAngle(from, to, along), -MaxRoll, MaxRoll);
+                arm.shoulder.rotation = frame * Quaternion.AngleAxis(roll, along) * toModel * arm.shoulder.rotation;
+            }
+        }
 
         Vector3 elbow = ToModel(arm.elbow.position);
         turn = Quaternion.FromToRotation(ToModel(arm.tip.position) - elbow, wristAt - elbow);

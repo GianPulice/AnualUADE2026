@@ -31,6 +31,18 @@ public class SO_InteractionManager : ScriptableObject
              "of these layers (set it on the prefab instance in the scene).")]
     [SerializeField] private LayerMask supportLayers = 0;
 
+    [Header("Hand reach")]
+    [Tooltip("What the player takes or opens with the hand (pickups, doors, reward boxes, lockers) " +
+             "is only targeted within this many metres of the player's axis, measured level " +
+             "(height does not count: a key on the floor is reached by bending). For a door, to the " +
+             "nearest point of its leaf, not of its interaction volume. Everything else (panels, " +
+             "levers, valves, sockets) keeps Interaction Distance. 0 = no hand limit. Iñaki, " +
+             "29/11: beyond the hand the door opened with no hand on it. Measured on the rig with " +
+             "the lean: at 0.6 m the fingertips land 6-8 cm from a handle, at 0.7 m 14 cm, at 0.8 m " +
+             "23 cm; a table top is about twice that and the floor is never reached standing. Off " +
+             "(0) since 29/11, at Iñaki's call: the short range was tried and the 3 m one is back.")]
+    [SerializeField, Min(0f)] private float handReachDistance = 0f;
+
     [Header("Aiming")]
     [Tooltip("Where the crosshair sits, in viewport coordinates (0,0 = bottom-left, 1,1 = " +
              "top-right). The cast is fired through this exact point, so it always agrees with " +
@@ -57,6 +69,7 @@ public class SO_InteractionManager : ScriptableObject
     [SerializeField, Min(0f)] private float fallbackOriginHeight = 1.2f;
 
     public float InteractionDistance => interactionDistance;
+    public float HandReachDistance => handReachDistance;
     public LayerMask InteractableLayers => interactableLayers;
     public LayerMask BlockingLayers => blockingLayers;
     public LayerMask SupportLayers => supportLayers;

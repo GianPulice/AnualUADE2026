@@ -350,8 +350,10 @@ public class CaptureGrabCamera : MonoBehaviour
     {
         Vector3 right = Vector3.Cross(Vector3.up, axis);
 
-        // The wrists are the Nemesis's: they hold at its arms' reach, wherever the player ended up.
-        Vector3 grip = nemesisAt + axis * config.GripReach + Vector3.up * config.GripHeight;
+        // The wrists hold the player's shoulders, Grip Standoff in front of the player's pivot: since
+        // 29/11 they are aimed at the player wherever the pair stands (CaptureGrabStaging.AimGrip).
+        // At Pair Distance this is the same point as the Nemesis's arms' reach.
+        Vector3 grip = playerAt - axis * config.GripStandoff + Vector3.up * config.GripHeight;
         keyPoints[WristLeft] = grip - right * config.GripHalfWidth;
         keyPoints[WristRight] = grip + right * config.GripHalfWidth;
 

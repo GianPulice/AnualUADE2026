@@ -84,14 +84,27 @@ public sealed class HangingClothSolver
         }
     }
 
+    /// <summary>
+    /// Scenery in the way: asked, for a particle that has moved away from where it hangs, whether the
+    /// straight path from <c>from</c> (where it hangs) to <c>to</c> (where it wants to be) is blocked.
+    /// If so it returns true with the farthest point it may stand at and the surface's normal.
+    /// </summary>
+    public delegate bool Obstacle(Vector3 from, Vector3 to, out Vector3 allowed, out Vector3 normal);
+
     public const float FixedStep = 1f / 60f;
+
+    /// <summary>A particle closer than this to where it hangs is not tested against the scenery.</summary>
+    private const float ObstacleMinDisplacement = 0.02f;
     public const int MaxStepsPerTick = 3;
 
     /// <summary>A body that moved farther than this in one step teleported.</summary>
     private const float BodyJumpDistance = 0.6f;
 
     private const float SettledSpeed = 0.03f;
-    private const float SettledDisplacement = 0.01f;
+    // What the solver's leftover error (the sag under gravity) can reach on a tall or loose cloth: a
+    // limit at 1 cm left some curtains "never settled", simulating (and rewriting their mesh) forever.
+    // The snap onto the rest shape when it sleeps moves it at most this far.
+    private const float SettledDisplacement = 0.015f;
 
     public int Columns { get; }
     public int Rows { get; }
@@ -167,15 +180,50 @@ public sealed class HangingClothSolver
     }
 
     /// <summary>Advances the cloth by a frame. Bodies must come in the same order every frame.</summary>
-    public void Tick(float deltaTime, in Settings settings, IReadOnlyList<Capsule> bodies)
+    public void Tick(float deltaTime, in Settings settings, IReadOnlyList<Capsule> bodies, Obstacle obstacle = null)
     {
         if (!(deltaTime > 0f) || float.IsInfinity(deltaTime)) return;
 
         accumulator = Mathf.Min(accumulator + deltaTime, FixedStep * MaxStepsPerTick);
+        bool stepped = false;
         while (accumulator >= FixedStep)
         {
             accumulator -= FixedStep;
             Step(settings, bodies);
+            stepped = true;
+        }
+
+        // Once per frame, after the last step: it only ever moves particles back toward where they
+        // hang, so it cannot undo the envelope the steps just enforced.
+        if (stepped && obstacle != null) Collide(obstacle);
+    }
+
+    /// <summary>
+    /// Keeps the cloth out of the scenery. A particle may not be farther along the path from where it
+    /// hangs than the first thing in that path; it also loses the speed it had into that surface (and
+    /// keeps what slides along it). Never moves a particle away from its rest shape, so it cannot
+    /// create a displacement the envelope would not allow.
+    /// </summary>
+    private void Collide(Obstacle obstacle)
+    {
+        for (int i = Columns; i < position.Length; i++)
+        {
+            Vector3 offset = position[i] - rest[i];
+            if (offset.sqrMagnitude < ObstacleMinDisplacement * ObstacleMinDisplacement) continue;
+
+            if (!obstacle(rest[i], position[i], out Vector3 allowed, out Vector3 normal)) continue;
+            if (!IsFinite(allowed) || !IsFinite(normal)) continue;
+
+            // Only ever pull in: a result farther from the rest shape than the particle already is
+            // would be the scenery pushing the cloth out, which this does not do.
+            if ((allowed - rest[i]).sqrMagnitude > offset.sqrMagnitude) continue;
+
+            Vector3 velocity = position[i] - previous[i];
+            float into = Vector3.Dot(velocity, normal);
+            if (into < 0f) velocity -= normal * into;
+
+            position[i] = allowed;
+            previous[i] = allowed - velocity;
         }
     }
 
@@ -326,10 +374,17 @@ public sealed class HangingClothSolver
             float reach = swing * depth[i];
             if (offset.sqrMagnitude > reach * reach)
             {
-                position[i] = rest[i] + offset.normalized * reach;
+                Vector3 outward = offset.normalized;
+                position[i] = rest[i] + outward * reach;
 
-                // It hit the end of its travel: it does not keep the speed it arrived with.
-                previous[i] = Vector3.Lerp(previous[i], position[i], 0.5f);
+                // It hit the end of its travel: it loses the speed it was carrying OUT, and keeps the
+                // sideways and returning part, so it slides along the limit instead of bouncing off it.
+                // (Keeping half of the whole velocity left it shoved against the limit with the
+                // restPull then flinging it back — the visible rebound.)
+                Vector3 velocity = position[i] - previous[i];
+                float outwardSpeed = Vector3.Dot(velocity, outward);
+                if (outwardSpeed > 0f) velocity -= outward * outwardSpeed;
+                previous[i] = position[i] - velocity;
             }
 
             Vector3 moved = position[i] - previous[i];

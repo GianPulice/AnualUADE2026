@@ -66,7 +66,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f5e417b8b6fa49b45b38996469db3ee8, type: 2}
+  - {fileID: 2100000, guid: 7c1e4d92a85b4f3e9d06b2a1c53e8f47, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -246,7 +246,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f5e417b8b6fa49b45b38996469db3ee8, type: 2}
+  - {fileID: 2100000, guid: 7c1e4d92a85b4f3e9d06b2a1c53e8f47, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -336,7 +336,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f5e417b8b6fa49b45b38996469db3ee8, type: 2}
+  - {fileID: 2100000, guid: 7c1e4d92a85b4f3e9d06b2a1c53e8f47, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -516,7 +516,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f5e417b8b6fa49b45b38996469db3ee8, type: 2}
+  - {fileID: 2100000, guid: 7c1e4d92a85b4f3e9d06b2a1c53e8f47, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -714,5 +714,5 @@ MonoBehaviour:
   flickerCount: 2
   flickerDuration: 0.25
   dimOutsideSafeZone: 1
-  outsideSafeZoneIntensity: 2.4
+  outsideSafeZoneIntensity: 4
   safeZoneFadeDuration: 0.8

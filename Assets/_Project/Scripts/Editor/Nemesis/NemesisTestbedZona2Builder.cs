@@ -21,7 +21,7 @@ using Object = UnityEngine.Object;
 ///   the level geometry (WIRED_ZONA_02, WIRED_ZONA_02_PROPS and the loose LV2 props, NavMeshObstacles
 ///   included), Zona 2's doors, the gate that closes its way back, the SP3 access door and keypad, the
 ///   boiler, the lever and switch panels and the hub's panel (they shape the rooms; their puzzles are
-///   not the lab's business), the drop link and the NavMesh link over the distributor, the hub's Safe
+///   not the lab's business), Zona 2's hiding spots, the NavMesh link over the distributor, the hub's Safe
 ///   Area volume, and "Nemesis Zona 2" (routes, spawn points, pressure zones) minus its
 ///   NemesisZoneWake — the "Zona 2" test area does that wake's job here.
 /// Left out on purpose: everything that drives the level rather than shapes it (module triggers,
@@ -59,7 +59,7 @@ public static class NemesisTestbedZona2Builder
         "---- GAMEPLAY ----/---- DOORS ----/ZONA 2",
         "---- GAMEPLAY ----/Porton Zona 2",
         "---- GAMEPLAY ----/Nemesis Zona 2",
-        "---- NAV ----/Drop Links/Drop_Hueco02",
+        "---- GAMEPLAY ----/Escondites Zona 2",
         "---- NAV ----/NavLink SUB01 Oeste (sobre el distribuidor)",
         "---- SISTEMA ----/Safe Area Zona 2 (Hub ventilacion)",
         "---- PUZZLES ----/ZONE 2",

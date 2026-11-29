@@ -1,3 +1,6 @@
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -34,7 +37,14 @@ public class InteractionManager : Singleton<InteractionManager>
     // Where the crosshair's probe hit the current target this frame, for the arm that reaches out
     // when it is used. Only set when the probe picked the target: a forced or zone target has none.
     private Vector3 currentHitPoint;
+    private Vector3 currentHitNormal;
     private bool hasHitPoint;
+
+    // A use waiting for the hand (see IInteractionReach): the target the player pressed E on, and
+    // the task that runs Interact() once the arm is there. While it is set nothing else is targeted
+    // or used, and the prompt stays down: the press has been taken.
+    private IInteractable pendingInteractable;
+    private CancellationTokenSource pendingCts;
 
     // While non-null, this replaces the crosshair raycast as the active target. Used by
     // interactables that latch on once picked up (a push box the player is currently pushing) so
@@ -79,6 +89,11 @@ public class InteractionManager : Singleton<InteractionManager>
             (PlayerRegistry.Current != null && PlayerRegistry.Current.IsStandingUp))
         {
             bufferedBoxRelease = false;   // a press from before the pause/cinematic is stale by now
+
+            // A grab on its way to the hand survives a pause (its wait is in scaled time and holds
+            // with the game) but not a cinematic or a stand-up: those take the body.
+            if (pendingInteractable != null && !PauseManager.IsGameplayInputBlocked) CancelPending();
+
             if (currentInteractable != null)
             {
                 currentInteractable = null;
@@ -88,8 +103,24 @@ public class InteractionManager : Singleton<InteractionManager>
             return;
         }
 
+        // The press is taken and the hand is on its way: nothing is targeted until it lands. Caught
+        // meanwhile, the grab is dropped at once, so the arm does not go on reaching into the
+        // capture's own animation.
+        if (pendingInteractable != null)
+        {
+            PlayerStateManager player = PlayerRegistry.Current;
+            if (player != null && player.IsDisabled) CancelPending();
+            return;
+        }
+
         UpdateCurrentInteractable();
         Interact();
+    }
+
+    private void OnDestroy()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        CancelPending();
     }
 
     private void SuscribeToOnSceneLoadedEvent()
@@ -220,6 +251,7 @@ public class InteractionManager : Singleton<InteractionManager>
         if (found != null)
         {
             currentHitPoint = hit.point;
+            currentHitNormal = hit.normal;
             hasHitPoint = true;
         }
         return found;
@@ -266,9 +298,32 @@ public class InteractionManager : Singleton<InteractionManager>
 
         // Read before Interact: a pickup disables itself there, and the point is where it was.
         Vector3? hitPoint = hasHitPoint ? currentHitPoint : (Vector3?)null;
+        Vector3? hitNormal = hasHitPoint ? currentHitNormal : (Vector3?)null;
 
-        interactableToUse.Interact();
-        InteractionEvents.Interacted(interactableToUse, hitPoint);
+        // The hand reaches first and the target is used when it gets there. The prompt goes down
+        // now, so the press reads as taken; detection picks up again once the use has run.
+        IInteractionReach reach = InteractionReach.Current;
+        if (reach != null &&
+            reach.TryBeginReach(interactableToUse, hitPoint, hitNormal, out float secondsToContact) &&
+            secondsToContact > 0f)
+        {
+            pendingInteractable = interactableToUse;
+            currentInteractable = null;
+            lastInteractable = null;
+            InteractionEvents.TargetChanged(null);
+
+            pendingCts = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+            CommitOnContactAsync(interactableToUse, hitPoint, wasRepeatable, secondsToContact, pendingCts.Token).Forget();
+            return;
+        }
+
+        Use(interactableToUse, hitPoint, wasRepeatable);
+    }
+
+    private void Use(IInteractable target, Vector3? hitPoint, bool wasRepeatable)
+    {
+        target.Interact();
+        InteractionEvents.Interacted(target, hitPoint);
 
         if (!wasRepeatable)
         {
@@ -276,5 +331,57 @@ public class InteractionManager : Singleton<InteractionManager>
             lastInteractable = null;
             InteractionEvents.TargetChanged(null);
         }
+    }
+
+    /// <summary>
+    /// Runs the use the press asked for once the hand is on the target. Scaled time, like the arm:
+    /// a pause holds both. Checked again on arrival, since a few tenths of a second have gone by: a
+    /// target that is gone or refuses now is dropped without the "blocked" feedback (the player did
+    /// not press anything new), and so is one the player can no longer act on (captured, in a
+    /// cinematic).
+    /// </summary>
+    private async UniTaskVoid CommitOnContactAsync(IInteractable target, Vector3? hitPoint, bool wasRepeatable,
+                                                   float seconds, CancellationToken token)
+    {
+        try
+        {
+            await UniTask.Delay(TimeSpan.FromSeconds(seconds), DelayType.DeltaTime, PlayerLoopTiming.Update, token);
+
+            // A modal that opened meanwhile without pausing (the inventory) holds the use too.
+            await UniTask.WaitWhile(() => PauseManager.IsGameplayInputBlocked, PlayerLoopTiming.Update, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        pendingInteractable = null;
+        pendingCts?.Dispose();
+        pendingCts = null;
+
+        PlayerStateManager player = PlayerRegistry.Current;
+        bool playerCanAct = player == null || (!player.IsDisabled && !player.IsStandingUp);
+
+        if (!IsAlive(target) || !playerCanAct || CinematicState.IsPlaying || !target.CanInteract())
+        {
+            InteractionReach.Current?.CancelReach();
+            return;
+        }
+
+        // The cooldown counts from the use, not from the press, so a double press cannot land a
+        // second use straight after the first one.
+        lastInteractTime = Time.unscaledTime;
+        Use(target, hitPoint, wasRepeatable);
+    }
+
+    private void CancelPending()
+    {
+        if (pendingCts == null && pendingInteractable == null) return;
+
+        pendingCts?.Cancel();
+        pendingCts?.Dispose();
+        pendingCts = null;
+        pendingInteractable = null;
+        InteractionReach.Current?.CancelReach();
     }
 }

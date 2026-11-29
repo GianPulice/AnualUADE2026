@@ -93,6 +93,9 @@ public class InteractionRangeGizmo : MonoBehaviour
         Gizmos.color = ReachColor;
         Gizmos.DrawWireSphere(InteractionProbe.ReachAnchor(camera, owner, config), reach);
 
+        // The hand's reach: pickups, doors, reward boxes and lockers only answer inside it.
+        if (owner != null && config.HandReachDistance > 0f) DrawHandReach(owner.transform.position, config.HandReachDistance);
+
         float radius = config.CastRadius;
         Vector3 end = cast.origin + cast.direction * reach;
 
@@ -132,6 +135,12 @@ public class InteractionRangeGizmo : MonoBehaviour
             Label(candidate.transform.position, $"candidate: {candidate.name}{source}", HitColor);
         }
 
+        if (report.BeyondHand && report.Candidate is Component far && far != null)
+        {
+            Label(far.transform.position + Vector3.down * 0.15f,
+                  $"beyond the hand: {report.HandDistance:0.00} m", BlockedColor);
+        }
+
         if (report.HasSightLine)
         {
             Gizmos.color = report.Occluded ? BlockedColor : HitColor;
@@ -163,6 +172,27 @@ public class InteractionRangeGizmo : MonoBehaviour
                   color);
         }
     }
+
+    /// <summary>A level circle round the player's axis, at its feet and at hand height.</summary>
+    private static void DrawHandReach(Vector3 axis, float radius)
+    {
+        const int Segments = 32;
+        Gizmos.color = HandReachColor;
+        foreach (float height in HandReachHeights)
+        {
+            Vector3 previous = axis + new Vector3(radius, height, 0f);
+            for (int i = 1; i <= Segments; i++)
+            {
+                float a = i * Mathf.PI * 2f / Segments;
+                Vector3 next = axis + new Vector3(Mathf.Cos(a) * radius, height, Mathf.Sin(a) * radius);
+                Gizmos.DrawLine(previous, next);
+                previous = next;
+            }
+        }
+    }
+
+    private static readonly float[] HandReachHeights = { 0.02f, 1.0f };
+    private static readonly Color HandReachColor = new Color(1f, 0.75f, 0.3f, 0.9f);
 
     /// <summary>
     /// Where to draw a hit. A cast that starts inside a collider reports it at distance 0 with a

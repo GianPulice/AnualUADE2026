@@ -34,6 +34,14 @@ using UnityEngine;
 ///    in a wall is still hidden by it from the next room. Which layers count as solid is
 ///    <see cref="SO_InteractionManager.BlockingLayers"/>, Props included.
 ///
+/// 5. WHAT THE HAND TAKES IS WITHIN THE HAND. Pickups, doors, reward boxes and lockers are taken or
+///    opened with the hand (<see cref="PlayerGrabGesture"/>), and the arm is a few tenths of a metre
+///    long: within the 3 m of the crosshair's reach they were used with the hand nowhere near them.
+///    So they are only targeted within <see cref="SO_InteractionManager.HandReachDistance"/> of the
+///    player's axis, measured level, and a door to the nearest point of its leaf (its interaction
+///    volume does not swing and spans the doorway). One past that counts as nothing found, which
+///    lets the close-range fallback and whatever else is aimed at still answer.
+///
 /// 4. CLOSE RANGE works. Starting exactly at the player breaks down when the player is pressed
 ///    against something at an angle: the start lands INSIDE the crate or door, or already past the
 ///    one beside them, and a single sweep never reports a collider it starts inside — the player
@@ -101,6 +109,11 @@ public static class InteractionProbe
 
         /// <summary>The answer came from the close-range fallback (rule 4), not from ahead.</summary>
         public bool FromCloseRange;
+
+        /// <summary>A candidate taken with the hand was dropped for being beyond it (rule 5), at
+        /// <see cref="HandDistance"/> metres from the player's axis.</summary>
+        public bool BeyondHand;
+        public float HandDistance;
     }
 
     /// <summary>
@@ -137,15 +150,58 @@ public static class InteractionProbe
         // crate right behind the player, between them and the camera, would steal the prompt from
         // the one they are facing, which in the box puzzle is most of the time.
         IInteractable ahead = FindAhead(cast, radius, reach, config, self, out hit, ref report);
-        if (ahead != null) return ahead;
+        if (ahead != null && WithinHand(ahead, hit, player, config, ref report)) return ahead;
 
         float lead = Mathf.Min(config.CloseRangeLead, along);
         if (lead <= 0f) return null;
 
         Ray sweep = new Ray(cast.origin - cast.direction * lead, cast.direction);
         IInteractable beside = FindBesidePlayer(sweep, radius, lead, config, self, out hit);
+        if (beside != null && !WithinHand(beside, hit, player, config, ref report)) beside = null;
         report.FromCloseRange = beside != null;
         return beside;
+    }
+
+    /// <summary>What is taken or opened with the hand (rule 5). A locker the player is already in is
+    /// left out: getting out is E from inside, with nothing to reach for.</summary>
+    public static bool IsTakenByHand(IInteractable target) =>
+        target is PickupInteractable ||
+        target is DoorInteractable ||
+        target is PuzzleRewardBox ||
+        (target is HidingSpot spot && !spot.IsOccupied);
+
+    /// <summary>
+    /// Level distance from the player's axis to where the hand would touch <paramref name="target"/>:
+    /// the point the probe hit, or for a door the nearest point of its leaf.
+    /// </summary>
+    public static float HandDistance(IInteractable target, Vector3 hitPoint, PlayerStateManager player)
+    {
+        Vector3 axis = player.transform.position;
+        Vector3 touch = hitPoint;
+
+        if (target is DoorInteractable door)
+        {
+            Collider leaf = door.LeafCollider;
+            if (leaf != null && leaf.enabled && leaf.gameObject.activeInHierarchy)
+                touch = leaf.ClosestPoint(new Vector3(axis.x, hitPoint.y, axis.z));
+        }
+
+        Vector3 level = touch - axis;
+        level.y = 0f;
+        return level.magnitude;
+    }
+
+    private static bool WithinHand(IInteractable target, RaycastHit hit, PlayerStateManager player,
+                                   SO_InteractionManager config, ref ProbeReport report)
+    {
+        if (player == null || config.HandReachDistance <= 0f || !IsTakenByHand(target)) return true;
+
+        float distance = HandDistance(target, hit.point, player);
+        if (distance <= config.HandReachDistance) return true;
+
+        report.BeyondHand = true;
+        report.HandDistance = distance;
+        return false;
     }
 
     /// <summary>

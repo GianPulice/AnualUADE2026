@@ -71,8 +71,7 @@ Additional documentation in `docs/`:
 - `docs/UI-System.md` — UI architecture, MVC pattern, scene lifecycle, pause system
 - `docs/Ambience-System.md` — ambient audio: the four layers, mixer setup, zone profiles, verification
 - `docs/Materials-System.md` — shaders, vision fog, item highlight, flicker scripts
-- `docs/TODO-UI.md` — deferred UI work (inventory, save slots, settings tabs, puzzles)
-- `docs/SaveSlots-Setup.md` — manual Unity Editor steps to wire up the SaveSlots screen
+- Pending UI work: the *Pendiente* section at the top of `docs/UI-System.md` (`TODO-UI.md` was retired on 2026-11-29)
 
 ## Design specs
 
@@ -506,7 +505,7 @@ Detection is a **crosshair SphereCast**, not trigger registration, and all of it
 
 The manager fires `InteractionEvents.TargetChanged(interactable)` when the target changes. Key `[E]` is processed in `InteractionManager.Interact()` with a 0.2s cooldown.
 
-Selection is the **nearest candidate along the crosshair line**, with no dot-product priority when several interactables overlap — see `docs/TODO-UI.md` · Interaction Prompt.
+Selection is the **nearest candidate along the crosshair line**, with no dot-product priority when several interactables overlap.
 
 **Zone interactable (the third target slot).** The manager picks its target in this order: the forced one (`SetForcedInteractable`: a push box in hand, a locker the player is inside), then the crosshair cast, then the **zone** one (`SetZoneInteractable` / `ClearZoneInteractable(owner)`). The zone slot is the prompt of the *place* the player stands in rather than of a prop, so it shows only while the crosshair is on nothing else: a door or lever under the reticle still wins. One slot; a caller whose volumes overlap decides who owns it, and clears only with its own reference.
 
@@ -824,6 +823,29 @@ prefab's root make a real capture match that, all reading `SO_CaptureGrabConfig`
   step. Distances are measured from the Nemesis's **animated model**, not its root: a scene that
   offsets the model under the root (the test bed did, by 1.31 m, until 03/10) would otherwise leave
   the hands that far short.
+  **29/11 (Iñaki: "the Nemesis's grab of the player feels rough").** The capture fires inside 1 m
+  with the Nemesis braking at 0.6 m (`PursuitStoppingDistance`), so every grab slid the bodies 0.7 to
+  1.1 m apart in 0.35 s, and the Nemesis snapped round in one frame. Now:
+  - **A band instead of one distance.** Between `minPairDistance` (**1.2 m**) and `pairDistance`
+    (1.69) nobody moves; closer is spaced only up to 1.2 (typically 0.2–0.6 m), further makes the
+    Nemesis step in as before.
+  - **The wrists find the player** (`CaptureGrabStaging.AimGrip`, every `LastUpdate` of the grab,
+    after the arm wall guard has given the arms back): each wrist keeps `E_KillPlayer`'s own path,
+    moved by how far the player stands from the spot the clip assumes (Pair Distance ahead on the
+    same floor; height followed ±0.5 m, the shift capped at `maxGripShift`), bent with
+    `NemesisArmWallGuard.TryReachWrist` (the hinge-aware solve), blended in over `gripAimSeconds`
+    (0.45, before the 0.63 s close). Relative, not pinned to the player's bones, so the reach, the
+    close and the lift stay the clip's.
+  - **The Nemesis turns over `alignSeconds` too**: its rotation is read in the `OnPlayerCaptured`
+    event (before `NemesisCatchState.FaceEachOther` snaps it), put back on the first LastUpdate and
+    slerped like the player's model.
+  - `CaptureGrabCamera` scores the wrists at `playerAt − axis · gripStandoff` (the same point as
+    before at Pair Distance).
+  Measured on the Nemesis prefab (E_Walk hinge learned, E_KillPlayer sampled at 0.63 / 0.9 / 1.4 s):
+  the wrists land on their target (0 cm). The elbows bend 75–125° at 1.69 m, 0.6–0.9 m ahead of the
+  pivot; at 1.3 m 25–30° more, still ahead; at 1.0 m they reach the body's line and closer they fold
+  behind it, which is why the band stops at 1.2. Shortening the slide further means catching from
+  further away (`CatchMaxReach` and the pursuit stop): a design call, left alone. **Not seen in Play.**
 - **`CaptureGrabCamera`** is the shot: a `CinemachineCamera` spawned on the output camera's pose
   (priority 500; the escape's shots and the defeat camera sit at 1000) that orbits to a spot **chosen
   by what it sees**. Every candidate — five angles round the pair on both sides, four distances,
@@ -1661,6 +1683,29 @@ instead of sinking.
 - **Floors, ceilings and small things do not count** (`floorNormalY`, `minObstacleSize` 0.6 m), and
   the mask is Default, Interactable, Wall and Props — not Ground, not Player.
 - **It stands down in `Catch`** (`suppressWhileState`): the grab needs the arms at full length.
+- **The elbow folds about its hinge (29/11; Iñaki: "the arm looks broken in half while it
+  chases").** The elbow used to be pointed by slerping the clip's elbow toward `Vector3.back` and the
+  bones turned by the shortest arc, which knows nothing about which way the joint folds. Replayed
+  on `E_Walk` on the prefab (16 frames × 7 candidate poses, an editor tool since deleted), the
+  half-lowered poses folded the stretched front arm (`upper_arm.R`) up to **107°** off its hinge,
+  sideways or backwards, and the dragging arm up to 40°. Now:
+  - `LearnHinge` reads the fold axis off every animated frame where the elbow is bent ≥ 20°, kept in
+    the upper arm's own frame (model-space rotations) and averaged (rate 0.2); a reading pointing the
+    other way is ignored. Until one exists the old pointing is used.
+  - `Bend` places the elbow at `axis × hinge` (the only point on the circle that folds about the
+    hinge), carrying the hinge with the upper arm's swing and placing it again (3 passes). A clip arm
+    bent under 15° (the stretched one) says nothing about its elbow: the hinge takes over from the
+    first lowering.
+  - `Apply` rolls the upper arm about its own length so the hinge stands square to the plane it
+    bends in (capped at 75°), and swings past 120° (an arm stretched ahead drawn back by the hip) go
+    in two halves through the point under the shoulder (`Swing`): the shortest arc between nearly
+    opposite directions turns about whatever axis the rounding picks.
+  Re-measured the same way: front arm ≤ 28° off the hinge, dragging arm ≤ 13°, except one pose of
+  224 (frame 1.41 s, fully lowered, drawn back **and** in, 102°): there the hinge lies along the
+  shoulder-to-wrist line and no elbow folds it there without a roll past 75°. That pose is the last
+  resort for a passage narrower than the shoulders. `lowerSpeed` (8) was left as it was.
+  **Not seen in Play** at the time of writing. `TryReachWrist(arm, point, weight)` exposes the same
+  solve to whoever aims a hand on purpose (the capture's grip).
 - **It does not shorten the arm.** The first version scaled it towards the shoulder, which read as
   a small arm on a big body. It does not touch the body, the agent or the clips either: walking
   along a wall at the NavMesh edge the shoulder itself is some 16 cm into it, and the head leans
@@ -2877,7 +2922,7 @@ Data lives in `Assets/_Project/ScriptableObjects/`. Key types in `_Project/Scrip
   `ScriptableObjects/Audio/Ambience/` (moved there from `Audio/Music/`, GUIDs intact), plus
   `Amb_Pink` for debug. Only three bed loops exist in the project, so Corridor/Machine/Vertical
   share a pairing and are separated by mix rather than by material — see `docs/Ambience-System.md`.
-- `SO_SaveSlotData` / `SO_SaveSlotDatabase` — what the Save Slots cards show; in Play they are built from the save files (`Scripts/SaveSystem/`, see `docs/TODO-UI.md` § Save Slots).
+- `SO_SaveSlotData` / `SO_SaveSlotDatabase` — what the Save Slots cards show; in Play they are built from the save files (`Scripts/SaveSystem/`).
 - Puzzle data: `SO_SequencePuzzleData`, `SO_ContainerPuzzleData`, `SO_ValvePuzzleData`, `SO_HubPuzzleData`.
 
 ### Async
@@ -2950,12 +2995,12 @@ The systems below are **implemented but not connected to anything**. Read this b
 
 - **Both zones end on a "to be continued".** Zona 1's `WinTrigger` (past the gate) hands over to Zona 2 through `SO_EscapeEndingConfig` (see *Zona 1 → Zona 2*); `WinTrigger Zona 2`, at the top of exit A, is the one that shows the screen. There is no Zona 3: when there is, swap it for a `LevelTransition` (`Prefabs/Levels/LevelTransition.prefab`).
 - **Zona 2's switch puzzle (SP2): the arrows are spread over the SUB_01 (2026-11-15).** `SwitchPanel` (SP5_SWITCHES) and `---- PUZZLES ---- / ArrowWall` (`LightRevealWall`), both driven by `SO_Switches_SP2`. The arrows are `ArrowWall`'s children in hierarchy order (Arrow1 = switch 1), turned up or down from the asset, and invisible until the player's module light reaches them (`RevealMode` Module Light: about 2.6 m with the fallback range, less with the asset's degradation, and only with a clear line from the light to a point 15 cm in front of the paint). **They are matched to the switches by colour, not by position**: each arrow's material is the colour of its switch's plate. So they no longer sit in a row on the panel; they are transform overrides on the instance (the prefab still has the row):
-  - Arrow1 red: ALMACEN_S1, east wall (209.08, z 50), clear of the locker against that wall.
-  - Arrow2 green: SP5_SWITCHES, north wall (192.5, z 59.45).
+  - Arrow1 red: ALMACEN_S1, east wall `Wall_V60_S1_27` (208.96, −13.48, z 50.22), clear of the locker against that wall.
+  - Arrow2 green: SP5_SWITCHES, north wall `Wall_H51_S1_18` (192.38, −13.48, z 59.45).
   - Arrow3 blue: SALIDA_ZONA3, north wall (189.9, z 43.45), between the metal cabinet and the roadblock. It left the west wall on 15/11 because exit A's door now opens there; `ArrowWall/Wall`, the prefab's panel buried behind that wall, is switched off on the instance because it stood inside the stairwell.
-  - Arrow4 yellow: inside the VENTS duct, on the inner face of the truss `Bridges_1 (14)` (201.9, −14.15, z 63.70), the stretch heading east out of SP5_SWITCHES.
-  - Arrow5 dark grey: inside the VENTS duct, on the inner face of `Bridges_1 (16)` (209.2, −14.16, z 62.45), the long straight stretch.
-  The three in rooms sit 1.6 m above the SUB_01 floor; the two in the duct 0.75 m above its floor, halfway up its 1.5 m. Each faces out of its wall, and each line of sight was checked with a linecast from where the player stands (from feet + 1 m in the duct: the light is the player's pivot plus the asset's Light Height, because no `FogLightSource` is placed).
+  - Arrow4 yellow: inside the VENTS duct, on the inner face of the truss `Bridges_1 (19)` (212.76, −14.17, z 63.54), next to SALA_BOMBAS_S1's mouth.
+  - Arrow5 dark grey: SALA_BOMBAS_S1, on the east face (the SALA_BOMBAS side) of `Wall_V60_S1_27` (209.30, −13.51, z 53.42), the same wall as Arrow1 seen from the other room.
+  The ones in rooms sit about 1.6 m above the SUB_01 floor; Arrow4 0.75 m above the duct floor, halfway up its 1.5 m. **The paint faces the quad's −forward, and `LightRevealWall.IsLit` only lights it from that side**: an arrow whose −forward points into its wall never shows. That is what hid three of them until 2026-11-29. Since 15/11 the scene had Arrow2 and Arrow4 on the far side of their wall or truss (5 mm and 1 mm behind its back face, painting into it), and Arrow5 in the middle of its 20 cm wall. The 15/11 bullets above had other positions (Arrow4/5 at `Bridges_1 (14)` / `(16)`) that never reached the scene. They were moved onto the room-side face, 8 mm out, keeping their yaw. Before moving one, raycast from the room back to the wall and put it on the face that the hit returns. Lines of sight were checked in the editor with `IsLit`'s own test (light = feet + Light Height, because no `FogLightSource` is placed): every arrow lights from 116–235 floor points within reach. Not checked in Play.
   **The VENTS duct** (`ZONE VENTS`, x 197.6–215.2, z 58.4–65.3) is a crouch-height ventilation duct joining SP5_SWITCHES (mouth at x 197.7–199.3 in its north wall) and SALA_BOMBAS_S1 (mouth at x 212.7–214.3 in its north wall, under `Wall_H50_S1_20`). Its walls are the `Bridges_1 (10…32)` trusses standing on edge, and floor and roof are the `Fence` / `Fence (n)` box pairs, 1.48 m apart, on the Default layer (so they block the reveal light). The trusses' mesh colliders are one-sided: a ray from above passes through, so measure the duct from below or by its `Fence` boxes. Nothing on the room walls just above either mouth: the wall over it starts at about −13.6 and an arrow centred at 1.6 m hangs over the hole (the yellow arrow did, on SALA_BOMBAS's north wall, before it moved into the duct). Moving one: keep it a direct child of `ArrowWall`, its local yaw facing out of the wall, roll 0 (the script sets it), and check props in front: a locker or a crate between the player and the paint hides it for good. The `RevealZone` child only matters in Trigger Zone mode, which this asset does not use. Not checked in Play.
 - **The hierarchy was tidied on 15/11.** 175 objects had piled up at the root since the 04/11 Restore (Gian's Zona 2 dressing from `Dress` and his 46 cameras). Props went to `---- PROPS SUELTOS LV1/LV2 ---- / PIPES | STRUCTURE | PROPS` by zone and kind, and the cameras to `---- GAMEPLAY ---- / SECURITY CAMERAS / Zona 1 | Zona 2`; world positions untouched. The root is the eight `----` folders again. `SO_SceneHierarchyLayout_Zona1` lists the new folders (`SECURITY CAMERAS`, its `Zona 1` / `Zona 2`, and `SALIDA_A`), so Flatten empties them too. The scene is in its organised layout: press Flatten in that asset before a build and save.
 - **The hierarchy was tidied again on 15/11 (evening).** 59 objects had piled up at the root after the merge with `Dress` (Gian's 'Deco faltante' and 'Magia', all Zona 2) and Iñaki's new lockers. Decoration went to `---- PROPS SUELTOS LV2 ---- / STRUCTURE | PIPES | LIGHTS | PROPS` by kind, still prefab instances, and flagged static (every flag, like the rest of LV2's dressing; 74 objects with their children) so the next occlusion bake takes them. The three reward boxes are `---- PUZZLES ---- / ZONE 2 / BoxSupport P2_SP1 | P2_SP2 | P2_SP3` (named like Zona 1's `BoxSupport P1_SPn`; `RewardBoxSetup` only looks for the P1 names), and the three `HidingSpot_Locker` are `---- GAMEPLAY ---- / Escondites Zona 2 / Locker Z2 Almacen S1 (1)`, `Locker Z2 Bombas S1` and `Locker Z2 Salida S1`. World positions untouched; the root is the eight `----` folders again.
@@ -3114,6 +3159,86 @@ The systems below are **implemented but not connected to anything**. Read this b
     `PlayerGrabGesture` times the fades off the clip's length over the state's speed, so changing
     the speed never leaves the arm held in the clip's last (bind) frame.
   A refused interaction (a locked door) raises no `OnInteracted`, so it plays no gesture.
+
+  **29/11 (Iñaki: "the hand movement feels unnatural"; "behind the door it opens with no hand").**
+  Two faults read off the code and the baked asset: the use ran on the press while the hand got
+  there 0.54 s later (a pickup was gone half a second before it was "taken"), and the baked profile
+  starts with a wind-up (up to 0.18 at 0.16 s, back to 0.15 at 0.22 s) before the real reach.
+  - **The use waits for the hand.** `IInteractionReach` + the static slot `InteractionReach`
+    (`Scripts/Interactables/InteractionReach.cs`): `PlayerGrabGesture` registers in Awake, and
+    `InteractionManager.Interact` asks it **before** `Interact()`. When it answers seconds > 0 the
+    manager drops the prompt, stops targeting, and runs `Interact()` + `InteractionEvents.Interacted`
+    after that delay (UniTask, scaled time: a pause holds both; a modal that opened meanwhile holds
+    it too). On arrival it re-checks: target alive, `CanInteract()`, player not disabled / standing
+    up, no cinematic; otherwise it drops the use silently and `CancelReach()` sends the arm back. A
+    capture during the wait, a cinematic or a stand-up cancel it. The 0.2 s cooldown counts from the
+    use. `PlayerGrabGesture` no longer listens to `OnInteractedAt` (the event is still raised, at
+    the use). What waits is per kind in `SO_GrabGestureConfig` › *Use on contact*: pickups, doors and
+    reward boxes yes, **lockers no** (escape timing), and **nothing waits while
+    `NemesisEvents.IsChasing`**. An object past the arm's angle with no turn planned does not wait
+    either (no hand would be seen arriving).
+  - **New clock, same arc.** The baked path is still the shape; the time is not the clip's. OUT runs
+    the path from `ArmReach.MainReachStart` (the profile's last dip before the peak, 0.28 on the
+    baked curve) to the peak in `reachOutSecondsNear`–`Far` (0.18–0.28 s, by distance in arm
+    lengths 0.5–1.3), a mix of minimum-jerk and ease-out (`reachOutSnap`); HOLD 0.08 s; RETURN the
+    rest of the path in 0.32 s. The end of OUT is the contact the manager waits for. `reachSeconds`
+    now only describes the baked samples. `ArmReach.Apply` takes `(pathProgress, pull, weight)`
+    instead of indexing everything by one progress; `ArmReach.HeldByAngle` is the angle let-go,
+    shared with the body turn.
+  - **Hand** (`HandPose`, static): the palm is **measured off the bones** each frame (wrist → middle
+    knuckle, pinky → index knuckle, sign by side), never assumed from local axes. It turns toward the
+    object by `palmToSurface` (0.7) capped at `maxPalmTurnDegrees` (50): **down for pickups**
+    (taken from above, whatever face the crosshair hit), toward the leaf for doors, against the hit
+    face otherwise. Fingers (index–pinky, three joints, thumb untouched) close `fingerCurlDegrees`
+    (26) as the hand arrives and open in the first 35 % of the return.
+  - **Body** (`ReachBodyTurn`, static, before the arm IK so it reaches from the turned shoulder):
+    `Spine`/`Spine1`/`Spine2` share `torsoFollow` (0.3) of the yaw/pitch to the object, capped at
+    18° / 16° down / 5° up; neck (40 %) and head (60 %) take the rest of `headFollow` (0.65), capped
+    40° / 30°. The head leads the hand a little.
+  - **Doors are touched on the leaf**: `DoorInteractable.LeafCollider` (the first solid BoxCollider
+    under the hinge), `ClosestPoint` from 0.35 m under the shoulders, palm toward it. The crosshair
+    hits the interaction volume, which does not swing and spans the doorway, so from beside or
+    behind the door its point was past the 70° + 25° let-go and the door opened with no hand.
+  - **Turning to face**: standing still (no `InputDir`, not hidden, not frozen) with the object more
+    than `turnToFaceAbove` (40°) from the body's facing, `PlayerBody` (the model; the camera follows
+    `Placeholder forward direction`, a child of the root, so it does not swing) turns toward it,
+    `turnLeaveDegrees` (15°) short, minimum-jerk, peak `turnDegreesPerSecond` (540). OUT gets 60 %
+    of the turn's time added. Any movement input stops the turn for good (the movement state owns
+    the heading).
+  Checked on the real rig in the editor (Idle sampled, `LoadPrefabContents`, nothing saved): palms
+  at rest face the thighs (left +0.99 on the body's right axis, right −0.91), the curl moves the
+  middle fingertip 2.7 cm toward the palm, the torso turns to the object's side, the head drops for
+  a low object and rises for a high one, the palm turn takes palm·down from 0.17 to 0.70 for a floor
+  key with the wrist bent 17°. A key on the floor stays ~1 m from the hand: the 0.48 m arm cannot
+  reach the floor standing (leaning 16° helps little). **Not seen in Play at the time of writing.**
+
+  **29/11, second round (Iñaki: "at the edge of the grab range the hand does not move but it
+  interacts, mostly doors"; "running, the animation seems to go early").** The crosshair reaches
+  `interactionDistance` (3 m in the asset) from the chest and the stretched arm 0.42 m, so at the edge
+  the object was seven arms away. Iñaki chose to **shorten the range** (not an auto-walk to the
+  object, not a bigger lean).
+  - **Rule 5 of `InteractionProbe`**: what is taken by hand (`InteractionProbe.IsTakenByHand`:
+    pickups — notes included —, doors, reward boxes, lockers not occupied; `PlayerGrabGesture` uses
+    the same set) is only targeted within `SO_InteractionManager.handReachDistance` (**0.7 m**) of the
+    player's axis, **level** (height does not count). A door measures to `LeafCollider.ClosestPoint`.
+    A candidate beyond it counts as nothing found ahead, so the close-range fallback still runs (and
+    is filtered the same way). Panels, levers, valves, sockets keep the 3 m. `InteractionRangeGizmo`
+    draws the hand circle (orange, at the feet and at 1 m) and labels "beyond the hand: X m".
+  - **The arm makes up what it can**: the wrist stops `wristStandoff` (8 cm) short so the fingers
+    touch; beyond the relaxed `maxReachFraction` (0.88) the arm straightens to `fullStretchFraction`
+    (0.97) over `fullStretchOver` (12 cm); the torso leans `reachLeanPerMetre` (120°/m) of what is
+    still short, up to `reachLeanMaxDegrees` (28°), on top of the bend toward the object.
+  - **Measured on the rig** (Idle, right arm, object 15 cm to the right, fingertip to target): at a
+    handle (1 m high) 8 / 6 / 8 / 14 / 23 cm at 0.4 / 0.5 / 0.6 / 0.7 / 0.8 m; a table top (0.75 m)
+    11 / 15 / 21 / 28 cm at 0.4–0.7 m; the floor 75–85 cm at any distance. The capsule's radius is
+    0.3 m, so 0.7 leaves 0.4 m between the body and the limit. **The floor is not solvable with
+    IK standing**: it needs a pick-up clip (crouch and reach), which the project does not have.
+  - The "goes early while running" report is read as the same cause (E at 3 m while running: the
+    hand went out with the door still metres away); to confirm in Play.
+  - **Turned off the same day (Iñaki: "go back to the previous grab range").** `handReachDistance`
+    ships at **0** (no hand limit): everything is targeted within the 3 m again. Rule 5, the gizmo
+    circle, the wrist standoff, the full stretch and the reach lean all stay in the code; setting
+    the value above 0 brings the short range back.
 - **`PuzzleController.CompletePuzzle()` and `PuzzleReward.GiveReward()` have zero callers.** The per-type controllers and `SequencePanelInteractable` write straight to `PuzzleStateManager` and bypass the generic wrapper entirely. Decide whether `PuzzleController` is the intended layer or dead code before building on it.
 - **`HubPuzzleController.CheckHubCompletion()` sets a flag and stops** — the cinematic / Floor 3 unlock is a TODO comment.
 - **Audio is still thin, but pickups and doors now speak.** `PickupInteractable` falls back to a
@@ -3147,7 +3272,7 @@ The systems below are **implemented but not connected to anything**. Read this b
   adaptation and no generator; `FieldOfView` has no light term. The vision fog changes what the
   player sees, not what the Nemesis sees. See *Spec deltas — Light*.
 - **Audio does not respond to pause.** `MasterMixer.mixer` has the eight buses but only the default snapshot, and `NemesisChaseMusic.Update()` runs on `Time.unscaledDeltaTime` without an `IsPaused` guard — so chase music keeps playing over the pause menu. Needs a `Paused` snapshot driven from `PauseManager.OnPauseStateChanged`.
-- **Save/load is per level, not a stub any more** (2026-11-13). `SaveGame` / `SaveFileStore` write one JSON per slot when the player reaches Zona 2, losing deletes it, winning marks it RESOLVED (not loadable, free for a new game), and the Save Slots screen loads, deletes (with confirmation), asks which slot to overwrite when New Game finds them all taken, closes with ESC and marks the last played slot. Rules and UI in `docs/TODO-UI.md` § Save Slots. `InventoryManager.RestoreFromIDs` still has no callers: a save holds no items on purpose.
+- **Save/load is per level, not a stub any more** (2026-11-13). `SaveGame` / `SaveFileStore` write one JSON per slot when the player reaches Zona 2, losing deletes it, winning marks it RESOLVED (not loadable, free for a new game), and the Save Slots screen loads, deletes (with confirmation), asks which slot to overwrite when New Game finds them all taken, closes with ESC and marks the last played slot. The rules live in `SaveGame` and `SaveSlotsController`. `InventoryManager.RestoreFromIDs` still has no callers: a save holds no items on purpose.
 - **`EPlayerState.InDanger` was removed**, along with its `isInDanger` field and the `T` debug key — it was never registered in the state dictionary, so transitioning to it only ever logged an error. The `R` (hidden) and `Y` (disabled) debug keys are gone; `HidingSpot` is the way into `Hidden`.
 - **The two parallel grab/push implementations are resolved.** The physical-box version stayed (`GrabbableBall` + `PushBoxTriggerLogic` + `BallPuzzleItem` + `BasketTrigger`); `ContainerInteractable`, `ContainerSlot` and the dead `PushableBall` were deleted, so nothing competes for the `SetContainerSlot` keys any more. That key is a **BallId** — `SO_ContainerPuzzleData.ContainerRequirement.containerId` keeps the old field name but is authored with a ball id. `GrabbableBall` now carries its `PauseManager.IsGameplayInputBlocked` guard, and `BasketTrigger` caches the controller lookup instead of running two `FindObjectsByType` scans per trigger crossing.
 - **Three Editor tools were deleted as stale**: `Door/Setup Door Visual` (reflected on `leftPanel`/`rightPanel`, fields the hinged door no longer has — running it disabled the root MeshRenderer and added two stray cubes), `Puzzle UI/Setup Sequence Panel UI` (drove the View through `SetPrivateField`, so every View refactor broke it; the panel prefab is maintained by hand now) and `Scenes/Build Testing Blockout`. `WinLoseTest.cs` and `TestSceneBuilder.cs` went with them.

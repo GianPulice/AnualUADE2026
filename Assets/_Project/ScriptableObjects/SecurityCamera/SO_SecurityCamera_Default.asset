@@ -15,15 +15,16 @@ MonoBehaviour:
   sweepAngle: 90
   sweepSpeed: 20
   sweepEndPause: 1
-  viewRange: 12
-  viewAngle: 30
+  viewRange: 15
+  viewAngle: 90
   trackingSpeed: 90
   panLimit: 80
-  maxTiltDown: 70
+  maxTiltDown: 85
   maxTiltUp: 20
   loseSightDelay: 1.5
   scanOverlayMaterial: {fileID: 2100000, guid: 9809d7624fbd17d46b078686cde2dc95, type: 2}
   scanBeamMaterial: {fileID: 2100000, guid: e1c4caa0353d86d4db63a38b849eac24, type: 2}
+  scanLockOnTime: 0.35
   scanFillDuration: 2.5
   scanDrainDuration: 1.5
   scanPassDuration: 1.2

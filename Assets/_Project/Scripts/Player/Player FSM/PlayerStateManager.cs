@@ -208,9 +208,12 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     {
         Init,           // Start of the level, with the wake-up cinematic.
         AfterCapture,   // At the checkpoint, after the Nemesis caught the player.
+        AfterFall,      // After a knockdown from a high fall (see UpdateFalling). Plays Init's clip.
     }
 
-    private enum EStandUpPhase { None, Lying, Playing }
+    // Knocked: on the floor after a high fall, the impact playing and then lying still, until
+    // TickStandUp starts the stand-up. Counts as standing up: the player is immobilized throughout.
+    private enum EStandUpPhase { None, Lying, Playing, Knocked }
 
     [Header("Ground clearance")]
     [Tooltip("PSX blocks the model always sits above the floor. Every clip rests the soles on the " +
@@ -512,6 +515,70 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     private bool hasLocomotionSpeedParam;
     private float locomotionAnimSpeed = 1f;
 
+    // ── Falling ─────────────────────────────────────────────────────────────────
+
+    [Header("Falling")]
+    [Tooltip("Downward speed (m/s) the body must pass, with no floor within reach of the ground " +
+             "probe (~1 m under the feet), before the Falling animation plays. Stepping off a " +
+             "pallet or a stair never gets there: the probe still sees the floor below.")]
+    [SerializeField, Min(0f)] private float fallMinSpeed = 1.5f;
+
+    [Tooltip("Seconds the player must have been dropping like that before the Falling animation " +
+             "starts, so a one-frame miss of the probe on an edge does not flash it.")]
+    [SerializeField, Min(0f)] private float fallDelay = 0.1f;
+
+    [Tooltip("Metres from the last floor the feet stood on to where they land, from which the " +
+             "player hits the floor face down, lies there and gets up with the level-start stand-up " +
+             "(the drop into the bag pit at the start of Zona 2 is 3.3 m). Shorter falls land on " +
+             "their feet.")]
+    [SerializeField, Min(0f)] private float fallKnockdownHeight = 2f;
+
+    [Tooltip("Seconds the player stays on the floor after a knockdown, from touchdown (the impact " +
+             "itself takes ~1.2 s of it), before getting up.")]
+    [SerializeField, Min(0f)] private float fallLyingSeconds = 3f;
+
+    [Tooltip("Blend from the body lying after the impact into the stand-up's first frame, in seconds. " +
+             "Both are the same face-down pose, so this only smooths the arms and legs.")]
+    [SerializeField, Min(0f)] private float fallStandUpBlend = 0.4f;
+
+    [Tooltip("Animator state played to get up after a knockdown: Init Stand Up's clip in a state of " +
+             "its own, so it can run faster than the level-start wake-up.")]
+    [SerializeField] private string fallStandUpState = "Fall Stand Up";
+
+    [Tooltip("Seconds getting up after a knockdown takes, start to finish. The clip is the " +
+             "level-start one (11.4 s) sped up to fit. 0 = its own speed.")]
+    [SerializeField, Min(0f)] private float fallStandUpSeconds = 5f;
+
+    // Bools, driving Idle / Walking / Running → Falling → Idle or Falling Impact. Built by
+    // PlayerFallingSetup. isKnockedDown is set on touchdown from a high fall, and cleared once the
+    // stand-up has taken over (or the knockdown is dropped).
+    private const string FALLING_PARAM = "isFalling";
+    private const string KNOCKED_DOWN_PARAM = "isKnockedDown";
+    // Float, Fall Stand Up's speed multiplier. Clip whose length sets it: see FallStandUpSpeed.
+    private const string FALL_STAND_UP_SPEED_PARAM = "fallStandUpSpeed";
+    private const string FALL_STAND_UP_CLIP = "Init Stand Up (Player Rig)";
+    private static readonly int FallingHash = Animator.StringToHash(FALLING_PARAM);
+    private static readonly int KnockedDownHash = Animator.StringToHash(KNOCKED_DOWN_PARAM);
+    private static readonly int FallStandUpSpeedHash = Animator.StringToHash(FALL_STAND_UP_SPEED_PARAM);
+    private bool hasFallingParam;
+    private bool hasKnockedDownParam;
+    private bool isFalling;
+    private bool knockedDownParam;
+    private float fallTimer;
+
+    // Height of the last floor the feet stood on: the fall is measured from there.
+    private float fallTopY;
+
+    /// <summary>
+    /// True when CheckGround found the feet actually on something this frame: grounded and not
+    /// hovering over it. The fall ends here, not on <see cref="isGrounded"/>, which already comes
+    /// back a metre before touchdown.
+    /// </summary>
+    private bool feetOnGround;
+
+    /// <summary>True while the Falling animation is playing: the player is in a real drop.</summary>
+    public bool IsFalling => isFalling;
+
     public enum EPlayerState
     {
         Idle,
@@ -553,6 +620,9 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
 
         SetupClipOverrides();
         hasLocomotionSpeedParam = HasAnimatorParameter(LOCOMOTION_SPEED_PARAM, AnimatorControllerParameterType.Float);
+        hasFallingParam = HasAnimatorParameter(FALLING_PARAM, AnimatorControllerParameterType.Bool);
+        hasKnockedDownParam = HasAnimatorParameter(KNOCKED_DOWN_PARAM, AnimatorControllerParameterType.Bool);
+        fallTopY = transform.position.y;
 
         InitializeStates();
 
@@ -724,6 +794,62 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         CheckGround();
         base.Update();
         UpdateLocomotionAnimSpeed();
+        UpdateFalling();
+    }
+
+    /// <summary>
+    /// Raises <c>isFalling</c> once the player has been dropping faster than
+    /// <see cref="fallMinSpeed"/> for <see cref="fallDelay"/> with no floor within reach of the
+    /// probe — the free fall into the bag pit at the start of Zona 2 — and clears it the frame the
+    /// feet touch something. Never while carried by a platform, hidden, or held still (captured,
+    /// standing up): those own the body and its animation.
+    ///
+    /// Landing <see cref="fallKnockdownHeight"/> or more below the last floor the feet stood on is
+    /// a knockdown (<see cref="StartKnockdown"/>): the body hits the floor face down, lies there
+    /// and gets up with the level-start stand-up.
+    /// </summary>
+    private void UpdateFalling()
+    {
+        if (!hasFallingParam) return;
+
+        bool blocked = IsCarriedByPlatform || IsImmobilized || IsHidden || hidingTransition;
+        bool falling = isFalling;
+
+        if (blocked)
+        {
+            falling = false;
+            fallTimer = 0f;
+            if (!IsStandingUp) fallTopY = transform.position.y;
+        }
+        else if (isFalling)
+        {
+            if (feetOnGround)
+            {
+                falling = false;
+                // Before isFalling clears, so the Animator takes the impact and not the landing.
+                if (fallTopY - transform.position.y >= fallKnockdownHeight) StartKnockdown();
+                fallTopY = transform.position.y;
+            }
+        }
+        else if (feetOnGround)
+        {
+            fallTimer = 0f;
+            fallTopY = transform.position.y;
+        }
+        else if (!isGrounded && rigBody.linearVelocity.y < -fallMinSpeed)
+        {
+            fallTimer += Time.deltaTime;
+            falling = fallTimer >= fallDelay;
+        }
+        else
+        {
+            fallTimer = 0f;
+        }
+
+        if (falling == isFalling) return;
+        isFalling = falling;
+        fallTimer = 0f;
+        animController.SetBool(FallingHash, isFalling);
     }
 
     // After the Animator: the stand-up clearance follows the blend it has just evaluated.
@@ -898,6 +1024,8 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             isGrounded = IsCarriedByPlatform
                       || Physics.CheckSphere(transform.position, capsuleColl.radius, groundLeyerMask,
                                              QueryTriggerInteraction.Ignore);
+            // The sphere sits at the feet, so when it touches the feet are on something.
+            feetOnGround = isGrounded;
             rigBody.useGravity = true;
             moveDir = inputDir;
             return;
@@ -911,17 +1039,20 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             // wall sliding past, the lip of the landing below. The floor under the player's feet is
             // the cabin either way, so the verdict stays "grounded".
             isGrounded = IsCarriedByPlatform;
+            // Landing on something too steep to stand on still ends a fall: the feet are on it.
+            feetOnGround = isGrounded || !IsAboveGround(hitRay, groundAngle);
             rigBody.useGravity = true;
             moveDir = inputDir;
             return;
         }
 
         isGrounded = true;
+        feetOnGround = !IsAboveGround(hitRay, groundAngle);
 
         // The probe reaches a metre below the feet, so "it found walkable ground" is not "the feet
         // are on it". In the air above a ramp the slope-following below would glide the player down
         // the ramp's angle with gravity off instead of letting them drop onto it.
-        if (IsAboveGround(hitRay, groundAngle))
+        if (!feetOnGround)
         {
             rigBody.useGravity = true;
             moveDir = inputDir;
@@ -1305,12 +1436,76 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         // lock pick-up in TickStandUp would run after it and lie the player back down on frame 0.
         if (kind == EStandUp.Init) initStandUpHandled = true;
 
+        bool fromFloor = standUpPhase == EStandUpPhase.Knocked;
+
         standUpPhase = EStandUpPhase.Playing;
         standUpElapsed = 0f;
         standUpClipSeconds = 0f;
         StandUpSecondsLeft = 0f;
         captureFallbackAt = -1f;
-        animController.Play(standUpStateHash, 0, 0f);
+
+        if (kind == EStandUp.AfterFall) animController.SetFloat(FallStandUpSpeedHash, FallStandUpSpeed());
+
+        // After a knockdown the body is already lying in the clip's first pose (the impact ends on
+        // it), so it blends in instead of snapping.
+        if (fromFloor && fallStandUpBlend > 0f)
+            animController.CrossFadeInFixedTime(standUpStateHash, fallStandUpBlend, 0, 0f);
+        else
+            animController.Play(standUpStateHash, 0, 0f);
+    }
+
+    /// <summary>
+    /// The player has just landed from a high fall: the Animator takes the impact (isKnockedDown),
+    /// and the player stays on the floor, immobilized, for <see cref="fallLyingSeconds"/> before
+    /// getting up with the level-start stand-up. Lands on its feet instead when the controller has
+    /// no impact or stand-up to play.
+    /// </summary>
+    private void StartKnockdown()
+    {
+        if (!hasKnockedDownParam || !TryGetStandUpState(EStandUp.AfterFall, out int hash)) return;
+
+        standUpKind = EStandUp.AfterFall;
+        standUpStateHash = hash;
+        standUpPhase = EStandUpPhase.Knocked;
+        standUpElapsed = 0f;
+        StandUpProgress = 0f;
+        StandUpSecondsLeft = 0f;
+        captureFallbackAt = -1f;
+
+        isCrouch = false;
+        wantsToStand = false;
+        inputDir = Vector3.zero;
+        currentVelocity = 0f;
+        if (rigBody != null)
+        {
+            rigBody.linearVelocity = Vector3.zero;
+            rigBody.angularVelocity = Vector3.zero;
+        }
+
+        SetKnockedDown(true);
+    }
+
+    /// <summary>
+    /// Fall Stand Up's speed multiplier so the clip lasts <see cref="fallStandUpSeconds"/>. 1 when
+    /// that is 0 or the clip is not in the controller.
+    /// </summary>
+    private float FallStandUpSpeed()
+    {
+        if (fallStandUpSeconds <= 0f || animController.runtimeAnimatorController == null) return 1f;
+
+        foreach (AnimationClip clip in animController.runtimeAnimatorController.animationClips)
+        {
+            if (clip != null && clip.name == FALL_STAND_UP_CLIP)
+                return Mathf.Max(clip.length / fallStandUpSeconds, 0.01f);
+        }
+        return 1f;
+    }
+
+    private void SetKnockedDown(bool value)
+    {
+        if (!hasKnockedDownParam || knockedDownParam == value) return;
+        knockedDownParam = value;
+        animController.SetBool(KnockedDownHash, value);
     }
 
     /// <summary>
@@ -1343,6 +1538,9 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         standUpPhase = EStandUpPhase.None;
         StandUpProgress = 1f;
         captureFallbackAt = -1f;
+
+        // Still lying after a fall (a capture, a skip): the impact state's way out is this bool.
+        SetKnockedDown(false);
     }
 
     /// <summary>Whether the player's own scene is one where the level starts with it lying down.</summary>
@@ -1360,7 +1558,9 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
 
     private bool TryGetStandUpState(EStandUp kind, out int hash)
     {
-        string stateName = kind == EStandUp.Init ? initStandUpState : captureStandUpState;
+        string stateName = kind == EStandUp.AfterCapture ? captureStandUpState
+                         : kind == EStandUp.AfterFall    ? fallStandUpState
+                         : initStandUpState;
         hash = Animator.StringToHash(stateName);
 
         if (animController != null && animController.runtimeAnimatorController != null &&
@@ -1397,12 +1597,21 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
                     PlayStandUp(EStandUp.AfterCapture);
                 break;
 
+            case EStandUpPhase.Knocked:
+                // Scaled, like the Animator: a pause holds both.
+                standUpElapsed += Time.deltaTime;
+                if (standUpElapsed >= fallLyingSeconds) PlayStandUp(EStandUp.AfterFall);
+                break;
+
             case EStandUpPhase.Playing:
                 // Scaled, like the Animator: a pause holds both.
                 standUpElapsed += Time.deltaTime;
 
                 AnimatorStateInfo info = animController.GetCurrentAnimatorStateInfo(0);
                 bool inState = info.shortNameHash == standUpStateHash;
+
+                // The stand-up has taken over from the impact: its fallback way out is not needed.
+                if (inState) SetKnockedDown(false);
 
                 // In seconds at the state's own speed, so a sped-up clip is not waited out at 1x.
                 if (inState) standUpClipSeconds = info.length;
