@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b61dfb45094efdd4486bf6a9e9e144ce, type: 3}
+  m_Name: SO_MenuCameraFeeds
+  m_EditorClassIdentifier: Assembly-CSharp::SO_MenuCameraFeeds
+  feeds:
+  - label: ENERGY
+    picture: {fileID: 2800000, guid: 6ec45572249d4a84ab6d819e357d5886, type: 3}
+  - label: HUB
+    picture: {fileID: 2800000, guid: 8440ed8ccb6a9c049a46dd4a45d53597, type: 3}
+  - label: VALVES
+    picture: {fileID: 2800000, guid: 9471963473981a34793032fadd16420e, type: 3}
+  - label: CATWALK
+    picture: {fileID: 2800000, guid: e8933aa44c3a5f44ba0782e79adeedbb, type: 3}
+  - label: LAUNDRY
+    picture: {fileID: 2800000, guid: 152d7100fdc4c6d4190e0264f1bce08b, type: 3}
+  - label: ELECTRICITY
+    picture: {fileID: 2800000, guid: 2e72a71bdfb40c6458ce28a455a219a2, type: 3}
+  - label: PIPES
+    picture: {fileID: 2800000, guid: b57d4aff6f1da4b46b579085d5061e17, type: 3}
+  - label: BASEMENT
+    picture: {fileID: 2800000, guid: dd444614ce0749e4a9df513ac2d81883, type: 3}
+  - label: BOXES
+    picture: {fileID: 2800000, guid: ad3d66fd78e87cb478771bd90e6cf5dd, type: 3}
+  - label: STAIRS
+    picture: {fileID: 2800000, guid: a437675c829144f499ce586d24fb509b, type: 3}
+  - label: BATHROOM
+    picture: {fileID: 2800000, guid: b191db2fa35256140a11eb2aa69c5032, type: 3}
+  - label: VENTS
+    picture: {fileID: 2800000, guid: 0b71e69dd78c50f4ab639feec1222528, type: 3}
+  minSwitchSeconds: 2.5
+  maxSwitchSeconds: 5
+  staticSeconds: 0.3

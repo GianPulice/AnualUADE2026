@@ -31,6 +31,9 @@ public class SaveSlotsController : BaseScreenController<SaveSlotsView, SaveSlots
     /// <summary>A slot was deleted from here (its index). The MainMenu refreshes Load Game with it.</summary>
     public event Action<int> OnSlotDeleted;
 
+    /// <summary>The player left the screen (Back or ESC) without choosing a slot.</summary>
+    public event Action OnDismissed;
+
     /// <summary>True if there is at least one save that can be loaded. Queried by the MainMenu.</summary>
     public bool HasAnySave => _database != null && _database.HasAnySave;
 
@@ -56,7 +59,7 @@ public class SaveSlotsController : BaseScreenController<SaveSlotsView, SaveSlots
             return;
         }
 
-        Hide();
+        Dismiss();
     }
 
     private void Awake()
@@ -188,5 +191,11 @@ public class SaveSlotsController : BaseScreenController<SaveSlotsView, SaveSlots
         });
     }
 
-    private void HandleBackClicked() => Hide();
+    private void HandleBackClicked() => Dismiss();
+
+    private void Dismiss()
+    {
+        Hide();
+        OnDismissed?.Invoke();
+    }
 }

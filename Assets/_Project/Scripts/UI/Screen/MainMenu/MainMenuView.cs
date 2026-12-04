@@ -18,6 +18,13 @@ public class MainMenuView : BaseScreenView
              "If not assigned, one is added automatically in Awake.")]
     [SerializeField] private CanvasGroup loadGameCanvasGroup;
 
+    [Header("Room")]
+    [Tooltip("Title and buttons. Hidden while the camera is away from the starting view.")]
+    [SerializeField] private CanvasGroup menuGroup;
+
+    private const float MenuFadeSeconds = 0.25f;
+    private float menuTargetAlpha = 1f;
+
     public event Action OnNewGameClicked;
     public event Action OnLoadGameClicked;
     public event Action OnSettingsClicked;
@@ -47,6 +54,25 @@ public class MainMenuView : BaseScreenView
         {
             EventSystem.current.SetSelectedGameObject(null);
         }
+    }
+
+    /// <summary>Fades title and buttons in or out; hidden ones take no input from the first frame.</summary>
+    public void SetMenuVisible(bool visible)
+    {
+        if (menuGroup == null) return;
+
+        menuTargetAlpha = visible ? 1f : 0f;
+        menuGroup.interactable = visible;
+        menuGroup.blocksRaycasts = visible;
+        if (!visible && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+    }
+
+    private void Update()
+    {
+        if (menuGroup == null || Mathf.Approximately(menuGroup.alpha, menuTargetAlpha)) return;
+
+        menuGroup.alpha = Mathf.MoveTowards(menuGroup.alpha, menuTargetAlpha,
+                                            Time.unscaledDeltaTime / MenuFadeSeconds);
     }
 
     private void Awake()

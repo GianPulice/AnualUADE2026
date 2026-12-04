@@ -3,7 +3,17 @@ guid: e0cab904534471041919441c1dcd534e
 ModelImporter:
   serializedVersion: 24200
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Beta_HighLimbsGeoSG3
+    second: {fileID: 2100000, guid: 276da7c86d6d8be4bbfe92bd67bffb5e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Beta_Joints_MAT1
+    second: {fileID: 2100000, guid: 587dec448f3970843a940a680bed345a, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

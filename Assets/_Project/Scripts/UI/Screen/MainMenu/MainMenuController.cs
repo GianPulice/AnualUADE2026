@@ -44,6 +44,10 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
     // A second click while the first one is still taking the menu down must not start a second run.
     private bool enteringGameplay;
 
+    private MainMenuRoom room;
+    // True from the moment an option starts until the camera is back: one option at a time.
+    private bool optionRunning;
+
     //To unsubscribe lambdas
     private System.Action _onNewGame;
     private System.Action _onLoadGame;
@@ -63,6 +67,11 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         PlayMenuMusic();
 
         enteringGameplay = false;
+        optionRunning = false;
+
+        room = new MainMenuRoom(view, _saveSlotsController);
+        room.ShowMenu();
+        room.ShowWherePlayerIs();
 
         // With no saved games there is nothing to load: the button starts disabled.
         RefreshLoadGameButton();
@@ -81,8 +90,15 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
             _saveSlotsController.OnSlotSelected += HandleSlotSelected;
             _saveSlotsController.OnSlotOverwrite += HandleSlotOverwrite;
             _saveSlotsController.OnSlotDeleted += HandleSlotDeleted;
+            _saveSlotsController.OnDismissed += HandlePanelClosed;
         }
+
+        // Settings lives in a persistent scene: unsubscribed in OnBeforeClose and OnDestroy.
+        if (SettingsController.Instance != null) SettingsController.Instance.OnClosed += HandlePanelClosed;
     }
+
+    // Again once the menu is up, in case the room scene finished loading after the first call.
+    protected override void OnAfterOpen() => room.ShowWherePlayerIs();
 
     protected override void OnBeforeClose()
     {
@@ -96,7 +112,36 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
             _saveSlotsController.OnSlotSelected -= HandleSlotSelected;
             _saveSlotsController.OnSlotOverwrite -= HandleSlotOverwrite;
             _saveSlotsController.OnSlotDeleted -= HandleSlotDeleted;
+            _saveSlotsController.OnDismissed -= HandlePanelClosed;
         }
+
+        if (SettingsController.Instance != null) SettingsController.Instance.OnClosed -= HandlePanelClosed;
+    }
+
+    private void OnDestroy()
+    {
+        if (SettingsController.Instance != null) SettingsController.Instance.OnClosed -= HandlePanelClosed;
+    }
+
+    // Load Game and Settings leave the camera at their view; closing them brings it home.
+    private void HandlePanelClosed() => ReturnHomeAsync().Forget();
+
+    private async UniTask ReturnHomeAsync()
+    {
+        if (enteringGameplay) return;
+
+        room.ShowWherePlayerIs();
+        await room.GoToAsync(EMenuView.Home, destroyCancellationToken);
+        optionRunning = false;
+    }
+
+    /// <summary>Claims the menu for one option; false while another one is running.</summary>
+    private bool TryStartOption()
+    {
+        if (optionRunning || enteringGameplay || room.IsMoving) return false;
+
+        optionRunning = true;
+        return true;
     }
 
     private void RefreshLoadGameButton() =>
@@ -163,6 +208,8 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
     /// </summary>
     private async UniTask HandleNewGame()
     {
+        if (!TryStartOption()) return;
+
         if (_saveSlotsController == null)
         {
             Debug.LogWarning("[MainMenuController] No SaveSlotsController: the new run will not be saved.");
@@ -175,6 +222,7 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         {
             Debug.Log("[MainMenuController] New Game: every save slot is taken. Asking which one to overwrite.");
             OnNoFreeSlot?.Invoke();
+            await room.GoToAsync(EMenuView.LoadGame, destroyCancellationToken);
             _saveSlotsController.ShowOverwrite();
             return;
         }
@@ -183,14 +231,14 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
     }
 
     private UniTask StartNewRun(int slotIndex) =>
-        EnterGameplay(firstSceneLabel, () => SaveGame.BeginNewRun(slotIndex));
+        EnterGameplay(firstSceneLabel, () => SaveGame.BeginNewRun(slotIndex), placeLevelId: null);
 
-    private UniTask HandleLoadGame()
+    private async UniTask HandleLoadGame()
     {
         if (_saveSlotsController == null)
         {
             Debug.LogError("[MainMenuController] SaveSlotsController not assigned in the Inspector.");
-            return UniTask.CompletedTask;
+            return;
         }
 
         // Second line of defence: the button should already be disabled by
@@ -198,11 +246,15 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         if (!_saveSlotsController.HasAnySave)
         {
             Debug.LogWarning("[MainMenuController] Load Game with no saved games — ignored.");
-            return UniTask.CompletedTask;
+            return;
         }
 
+        if (!TryStartOption()) return;
+
+        // The monitor changes to the safe zone on the way there; the slots open on arrival.
+        room.ShowWherePlayerIs();
+        await room.GoToAsync(EMenuView.LoadGame, destroyCancellationToken);
         _saveSlotsController.Show();
-        return UniTask.CompletedTask;
     }
 
     /// <summary>
@@ -235,7 +287,7 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
                   $"in '{data.sceneGroupLabel}'.</color>");
 
         _saveSlotsController.Hide();
-        EnterGameplay(data.sceneGroupLabel, () => SaveGame.ApplyLoadedRun(data)).Forget();
+        EnterGameplay(data.sceneGroupLabel, () => SaveGame.ApplyLoadedRun(data), data.levelId).Forget();
     }
 
     /// <summary>
@@ -258,12 +310,22 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
     /// </summary>
     /// <param name="afterSessionReset">Runs right after the persistent managers are cleared and
     /// before the level is pushed: where a run picks its slot, or a save is restored.</param>
-    private async UniTask EnterGameplay(string sceneLabel, System.Action afterSessionReset = null)
+    /// <param name="placeLevelId">Level the run resumes at, for the monitor the camera pushes into;
+    /// null = a new run.</param>
+    private async UniTask EnterGameplay(string sceneLabel, System.Action afterSessionReset, string placeLevelId)
     {
         if (enteringGameplay) return;
-        if (!ValidateSceneGroup(sceneLabel)) return;
+        if (!ValidateSceneGroup(sceneLabel))
+        {
+            optionRunning = false;
+            return;
+        }
 
         enteringGameplay = true;
+
+        // Into the monitor that shows where the player is going, then the level loads.
+        room.ShowPlace(placeLevelId);
+        await room.GoToAsync(EMenuView.NewGame, destroyCancellationToken);
 
         StopMenuMusic();
         await Close();
@@ -286,12 +348,23 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
             return;
         }
 
+        if (!TryStartOption()) return;
+
+        await room.GoToAsync(EMenuView.Settings, destroyCancellationToken);
         SettingsController.Instance.OpenScreen();
-        await UniTask.CompletedTask;
     }
 
+    private void HandleExit() => ExitAsync().Forget();
+
     // Through the ScreenManager so quitting gets the same fade and loading screen as a scene change.
-    private void HandleExit() => ScreenManager.RequestQuit();
+    private async UniTask ExitAsync()
+    {
+        if (!TryStartOption()) return;
+
+        await room.GoToAsync(EMenuView.Exit, destroyCancellationToken);
+        ScreenManager.RequestQuit();
+    }
+
     private async UniTask UnloadBootstrapAsync()
     {
         // Replace "Bootstrap" with the exact name of your scene if it differs

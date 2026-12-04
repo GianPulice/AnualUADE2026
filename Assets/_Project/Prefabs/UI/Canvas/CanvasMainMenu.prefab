@@ -346,7 +346,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8217795645027399032}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
@@ -457,11 +457,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 4870342382728836585}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0.000061035, y: 313}
-  m_SizeDelta: {x: 634.5845, y: 244.0169}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMax: {x: 0, y: 1}
+  m_AnchoredPosition: {x: 100, y: -60}
+  m_SizeDelta: {x: 430, y: 160}
+  m_Pivot: {x: 0, y: 1}
 --- !u!222 &8392560864560458324
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -517,14 +517,14 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 253.16
-  m_fontSizeBase: 253.16
+  m_fontSize: 165
+  m_fontSizeBase: 165
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 18
   m_fontSizeMax: 72
   m_fontStyle: 0
-  m_HorizontalAlignment: 2
+  m_HorizontalAlignment: 1
   m_VerticalAlignment: 512
   m_textAlignment: 65535
   m_characterSpacing: 0
@@ -697,6 +697,12 @@ MonoBehaviour:
   sceneDatabase: {fileID: 11400000, guid: 5faacc4365d5d784a85988543f3ac151, type: 2}
   _saveSlotsController: {fileID: 0}
   firstSceneLabel: TestBlocking
+  menuMusicIds:
+  - mus_mainmenu
+  - mus_mainmenu_alt_01
+  menuMusicPlaysPerTrack: 2
+  menuMusicCrossfade: 4
+  menuMusicFadeOut: 1.5
 --- !u!114 &5479042631720845552
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -716,6 +722,7 @@ MonoBehaviour:
   settingsBtn: {fileID: 4871226930261387497}
   exitBtn: {fileID: 744415459685470792}
   loadGameCanvasGroup: {fileID: 0}
+  menuGroup: {fileID: 3296462528133712112}
 --- !u!114 &2502783866192586337
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -733,6 +740,7 @@ MonoBehaviour:
   screenMaterial: {fileID: 2100000, guid: b83e5d0a6c1f47e29d4a7b3c15f0e8d2, type: 2}
   rendererIndex: 1
   filterMode: 1
+  opaqueBackdrop: 0
 --- !u!114 &6751418326807757744
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -750,6 +758,19 @@ MonoBehaviour:
   m_BlockingMask:
     serializedVersion: 2
     m_Bits: 4294967295
+--- !u!114 &557721581033663819
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8708401499548345423}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 213bfc36dec040c6bafd30ad703ec04f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UICanvasSounds
+  noClick: []
 --- !u!1 &9077108652727265524
 GameObject:
   m_ObjectHideFlags: 0
@@ -785,11 +806,11 @@ RectTransform:
   - {fileID: 8614054631194222893}
   m_Father: {fileID: 4870342382728836585}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -0.000015258789, y: -155.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 100, y: 300}
   m_SizeDelta: {x: 318.47992, y: 370.7149}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_Pivot: {x: 0, y: 0}
 --- !u!114 &2784334661740696823
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1312,16 +1333,3 @@ RectTransform:
   m_CorrespondingSourceObject: {fileID: 2350410737258354942, guid: c28ea046a9b77e34db9f14b5482252a1, type: 3}
   m_PrefabInstance: {fileID: 6274942617644939731}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &557721581033663819
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8708401499548345423}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 213bfc36dec040c6bafd30ad703ec04f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::UICanvasSounds
-  noClick: []

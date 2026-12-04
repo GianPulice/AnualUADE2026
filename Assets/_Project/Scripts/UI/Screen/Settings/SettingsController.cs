@@ -1,3 +1,4 @@
+using System;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 
@@ -13,6 +14,9 @@ public class SettingsController : BaseScreenController<SettingsView, SettingsMod
     private bool _isTransitioning;
 
     public bool IsOpen => _isOpen;
+
+    /// <summary>The screen finished closing, whichever way it was closed.</summary>
+    public event Action OnClosed;
 
     // -- IModalUI --
     public string ModalId => "Settings";
@@ -71,6 +75,11 @@ public class SettingsController : BaseScreenController<SettingsView, SettingsMod
     {
         if (_isOpen || _isTransitioning) return;
         OpenSafe().Forget();
+    }
+
+    protected override void OnAfterClose()
+    {
+        OnClosed?.Invoke();
     }
 
     private async UniTaskVoid OpenSafe()
