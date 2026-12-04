@@ -559,6 +559,31 @@ public class NemesisArmWallGuard : MonoBehaviour
         return Quaternion.FromToRotation(mid, b) * Quaternion.FromToRotation(a, mid);
     }
 
+    /// <summary>
+    /// The upper arm's turn (model space) that puts the elbow at <paramref name="elbowAt"/>: the
+    /// swing (<see cref="Swing"/>), then a roll about the arm's own length, at most
+    /// <see cref="MaxRoll"/>, so the elbow's hinge stands square to the plane the arm folds in toward
+    /// <paramref name="wristAt"/>. The roll leaves the elbow where it is; the forearm's turn then
+    /// folds it about the hinge, the one way an elbow folds. <paramref name="hinge"/> is the hinge on
+    /// the pose being turned (<see cref="HingeNow"/>), zero for none. Shared by Apply, which turns the
+    /// bones by it, and Solve, which predicts where that leaves the hand.
+    /// </summary>
+    private static Quaternion ShoulderTurn(Arm arm, Vector3 shoulder, Vector3 elbow, Vector3 elbowAt,
+                                           Vector3 wristAt, Vector3 hinge)
+    {
+        Quaternion swing = Swing(elbow - shoulder, elbowAt - shoulder);
+        if (!arm.hasHinge || hinge.sqrMagnitude < 1e-8f) return swing;
+
+        Vector3 along = elbowAt - shoulder;
+        Vector3 wantedHinge = Vector3.Cross(along, wristAt - elbowAt);
+        Vector3 from = Vector3.ProjectOnPlane(swing * hinge, along);
+        Vector3 to = Vector3.ProjectOnPlane(wantedHinge, along);
+        if (from.sqrMagnitude <= 1e-8f || to.sqrMagnitude <= 1e-8f) return swing;
+
+        float roll = Mathf.Clamp(Vector3.SignedAngle(from, to, along), -MaxRoll, MaxRoll);
+        return Quaternion.AngleAxis(roll, along) * swing;
+    }
+
     /// <summary>The hinge on the current pose, in model space; zero while none is learned.</summary>
     private Vector3 HingeNow(Arm arm) =>
         arm.hasHinge ? ModelRotation(arm.shoulder) * arm.hingeLocal : Vector3.zero;
@@ -688,8 +713,9 @@ public class NemesisArmWallGuard : MonoBehaviour
         // dragging arm's: out to the side it is the first thing into the wall of a corridor.
         Bend(shoulder, elbow, wrist, wanted, Vector3.back, HingeNow(arm), pose.x, out elbowAt, out wristAt);
 
-        // The hand turns with the two bones that are turned, exactly as Apply turns them.
-        Quaternion atShoulder = Quaternion.FromToRotation(elbow - shoulder, elbowAt - shoulder);
+        // The hand turns with the two bones that are turned, exactly as Apply turns them: the
+        // shoulder's swing and roll (ShoulderTurn), then the elbow's shortest arc.
+        Quaternion atShoulder = ShoulderTurn(arm, shoulder, elbow, elbowAt, wristAt, HingeNow(arm));
         Quaternion atElbow = Quaternion.FromToRotation(atShoulder * (wrist - elbow), wristAt - elbowAt);
         handTurn = atElbow * atShoulder;
     }
@@ -760,25 +786,8 @@ public class NemesisArmWallGuard : MonoBehaviour
         Quaternion toModel = Quaternion.Inverse(frame);
 
         Vector3 shoulder = ToModel(arm.shoulder.position);
-        Quaternion turn = Swing(ToModel(arm.elbow.position) - shoulder, elbowAt - shoulder);
+        Quaternion turn = ShoulderTurn(arm, shoulder, ToModel(arm.elbow.position), elbowAt, wristAt, HingeNow(arm));
         arm.shoulder.rotation = frame * turn * toModel * arm.shoulder.rotation;
-
-        // Rolled about its own length so the elbow's hinge stands square to the plane the arm is
-        // about to fold in. Rolling the upper arm leaves the elbow where it is; the forearm's turn
-        // below then folds it about the hinge, the one way an elbow folds.
-        if (arm.hasHinge)
-        {
-            Vector3 along = elbowAt - shoulder;
-            Vector3 wantedHinge = Vector3.Cross(along, wristAt - elbowAt);
-            Vector3 hingeNow = ModelRotation(arm.shoulder) * arm.hingeLocal;
-            Vector3 from = Vector3.ProjectOnPlane(hingeNow, along);
-            Vector3 to = Vector3.ProjectOnPlane(wantedHinge, along);
-            if (from.sqrMagnitude > 1e-8f && to.sqrMagnitude > 1e-8f)
-            {
-                float roll = Mathf.Clamp(Vector3.SignedAngle(from, to, along), -MaxRoll, MaxRoll);
-                arm.shoulder.rotation = frame * Quaternion.AngleAxis(roll, along) * toModel * arm.shoulder.rotation;
-            }
-        }
 
         Vector3 elbow = ToModel(arm.elbow.position);
         turn = Quaternion.FromToRotation(ToModel(arm.tip.position) - elbow, wristAt - elbow);

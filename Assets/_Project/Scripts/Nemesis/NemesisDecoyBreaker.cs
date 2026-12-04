@@ -112,7 +112,7 @@ public class NemesisDecoyBreaker : MonoBehaviour
         float recovery = decoy.BreakRecovery;
 
         stateManager.PushStuckSuppression();
-        stateManager.SetExternalHold(true);
+        stateManager.SetExternalHold(this, true);
         try
         {
             decoy.OnBreakStarted();
@@ -136,7 +136,7 @@ public class NemesisDecoyBreaker : MonoBehaviour
 
             if (stateManager != null)
             {
-                stateManager.SetExternalHold(false);
+                stateManager.SetExternalHold(this, false);
                 stateManager.PopStuckSuppression();
             }
 

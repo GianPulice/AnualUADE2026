@@ -114,6 +114,10 @@ public class FootstepEmitter : MonoBehaviour
              "makes them one.")]
     [SerializeField, Min(0.1f)] private float maxDistance = 20f;
 
+    /// <summary>Metres past which a step is silent. The Director reads the Nemesis's: it never makes
+    /// it vanish while its steps can still be heard cutting off.</summary>
+    public float MaxDistance => maxDistance;
+
     [Tooltip("How the step fades between Min and Max Distance. Linear barely drops close by (the " +
              "listener rides the camera a few metres back); Logarithmic halves every time the " +
              "distance doubles, so how far away a step is reads at once. The Nemesis uses it.")]

@@ -722,14 +722,25 @@ public class FieldOfListening : MonoBehaviour
     {
         if (mask == 0) return false;
 
-        Vector3 toTarget = targetPosition - transform.position;
+        // Chest to chest, not feet to feet (03/12, Iñaki: "te tiene que poder escuchar mientras corres
+        // en escaleras"). Both ends are floor points (this pivot, the emitter or a decoy's NavMesh
+        // spot), and between two floor points at different heights on a stair the straight line
+        // runs through the steps: a player running up or down next to it was heard "through a
+        // floor", at a fraction of the range. Raised the same amount, a real slab between storeys
+        // still stands between the two.
+        Vector3 from = transform.position + Vector3.up * OcclusionRayHeight;
+        Vector3 toTarget = targetPosition + Vector3.up * OcclusionRayHeight - from;
         float distance = toTarget.magnitude;
         if (distance <= 0.0001f) return false;
 
         // A trigger volume is not a wall: ambience zones and light zones sit on Default, and with
         // Queries Hit Triggers on they used to muffle every sound that crossed their edge.
-        return Physics.Raycast(transform.position, toTarget / distance, distance, mask, QueryTriggerInteraction.Ignore);
+        return Physics.Raycast(from, toTarget / distance, distance, mask, QueryTriggerInteraction.Ignore);
     }
+
+    // Metres above the floor the hearing occlusion rays run at: about chest height, over steps,
+    // rails' feet and low props, under the next storey's slab.
+    private const float OcclusionRayHeight = 1.2f;
 
     /// <summary>
     /// True if a wall stands between this sensor and the given point.

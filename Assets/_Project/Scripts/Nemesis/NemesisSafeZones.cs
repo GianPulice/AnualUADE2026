@@ -14,24 +14,45 @@ public static class NemesisSafeZones
 
     private static readonly Vector3[] CornerScratch = new Vector3[4];
 
-    public static IEnumerable<NavMeshModifierVolume> Volumes
+    /// <summary>The refuges right now. Gathered once per frame in Play (03/12): this used to be a
+    /// yield iterator that allocated, looked the area up by name and ran TryGetComponent and the
+    /// bake filter on every call, and NemesisTension and NemesisController ask it every frame.
+    /// </summary>
+    public static IReadOnlyList<NavMeshModifierVolume> Volumes => CachedVolumes();
+
+    private static readonly List<NavMeshModifierVolume> volumeCache = new List<NavMeshModifierVolume>();
+    private static int volumeCacheFrame = -1;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
     {
-        get
+        volumeCache.Clear();
+        volumeCacheFrame = -1;
+    }
+
+    private static List<NavMeshModifierVolume> CachedVolumes()
+    {
+        // Outside Play (gizmos, editor tools) the frame count does not move with the scene: gathered
+        // every call there, as before.
+        if (Application.isPlaying && volumeCacheFrame == Time.frameCount) return volumeCache;
+        volumeCacheFrame = Time.frameCount;
+        volumeCache.Clear();
+
+        int notWalkable = NotWalkableArea;
+        List<NavMeshModifierVolume> all = NavMeshModifierVolume.activeModifiers;
+
+        for (int i = 0; i < all.Count; i++)
         {
-            int notWalkable = NotWalkableArea;
-            List<NavMeshModifierVolume> all = NavMeshModifierVolume.activeModifiers;
+            NavMeshModifierVolume volume = all[i];
+            if (volume == null || !volume.isActiveAndEnabled || volume.area != notWalkable) continue;
 
-            for (int i = 0; i < all.Count; i++)
-            {
-                NavMeshModifierVolume volume = all[i];
-                if (volume == null || !volume.isActiveAndEnabled || volume.area != notWalkable) continue;
+            // Unmarked Not Walkable volumes are blockers inside solid props, not refuges.
+            if (!volume.TryGetComponent(out SafeZoneMarker _)) continue;
 
-                // Unmarked Not Walkable volumes are blockers inside solid props, not refuges.
-                if (!volume.TryGetComponent(out SafeZoneMarker _)) continue;
-
-                if (IsBaked(volume)) yield return volume;
-            }
+            if (IsBaked(volume)) volumeCache.Add(volume);
         }
+
+        return volumeCache;
     }
 
     /// <summary>A volume only makes a hole if a surface collects it (same filter as the bake); a dropped one is walkable.</summary>
@@ -68,8 +89,10 @@ public static class NemesisSafeZones
     /// <summary>Inside a safe zone in 3D: standing in the Hub, not on the floor above it.</summary>
     public static bool Contains(Vector3 point)
     {
-        foreach (NavMeshModifierVolume volume in Volumes)
+        List<NavMeshModifierVolume> volumes = CachedVolumes();
+        for (int i = 0; i < volumes.Count; i++)
         {
+            NavMeshModifierVolume volume = volumes[i];
             Vector3 local = volume.transform.InverseTransformPoint(point) - volume.center;
             Vector3 half = volume.size * 0.5f;
 
@@ -132,8 +155,10 @@ public static class NemesisSafeZones
     {
         float best = float.PositiveInfinity;
 
-        foreach (NavMeshModifierVolume volume in Volumes)
+        List<NavMeshModifierVolume> volumes = CachedVolumes();
+        for (int i = 0; i < volumes.Count; i++)
         {
+            NavMeshModifierVolume volume = volumes[i];
             if (sameLevelOnly)
             {
                 GetVerticalSpan(volume, out float minY, out float maxY);

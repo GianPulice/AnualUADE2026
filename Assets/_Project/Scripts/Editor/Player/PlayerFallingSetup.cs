@@ -92,6 +92,13 @@ public static class PlayerFallingSetup
         if (AssetDatabase.LoadAssetAtPath<GameObject>(FbxPath) == null) return;
 
         AnimatorStateMachine machine = controller.layers[0].stateMachine;
+
+        // Without what Setup builds from it cannot finish, and the states would stay missing: it
+        // would run again, rewrite the clips and save, on every compile. Left to the menu item,
+        // whose errors say what to run first.
+        if (FindState(machine, IdleStateName) == null ||
+            AssetDatabase.LoadAssetAtPath<AnimationClip>(InitStandUpClipPath) == null) return;
+
         if (FindState(machine, FallingStateName) == null || FindState(machine, ImpactStateName) == null ||
             FindState(machine, FallStandUpStateName) == null)
         {

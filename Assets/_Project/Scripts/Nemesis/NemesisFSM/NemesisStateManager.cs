@@ -141,9 +141,22 @@ public class NemesisStateManager : StateManager<NemesisStateManager.ENemesisStat
     public float CaptureGracePeriod { get => captureGracePeriod; }
     public bool HasReceivedRespawnNotification { get => hasReceivedRespawnNotification; }
 
-    /// <summary>False during the catchCooldown window that follows leaving Catch. Read by
-    /// <see cref="NemesisChasingState"/>, which is the only way into Catch.</summary>
-    public bool CanEnterCatch { get => catchCooldownTimer <= 0f; }
+    /// <summary>False during the catchCooldown window that follows leaving Catch, and while the
+    /// player cannot be captured at all (disabled: a cinematic has them frozen, or a capture
+    /// already holds them). Read by <see cref="NemesisChasingState"/>, which is the only way into
+    /// Catch. Without the second half a refused capture went back into Catch every time the
+    /// cooldown ran out, for as long as the freeze lasted, restarting the hold each time (03/12).
+    /// Staying in Catch is its own rung (InState Catch), so a capture in progress is not affected.
+    /// </summary>
+    public bool CanEnterCatch
+    {
+        get
+        {
+            if (catchCooldownTimer > 0f) return false;
+            PlayerStateManager player = PlayerRegistry.Current;
+            return player == null || !player.IsDisabled;
+        }
+    }
 
     /// <summary>False while the Nemesis is dormant waiting for its activation puzzle. The FSM
     /// has not entered any state yet in that window.</summary>
@@ -1094,13 +1107,56 @@ public class NemesisStateManager : StateManager<NemesisStateManager.ENemesisStat
     ///
     /// The animation needs no help here: TickLocomotionAnimation reads the body, sees it standing
     /// still, and drops to Idle on its own.
+    ///
+    /// EACH HOLD HAS AN OWNER (03/12). The Director's entrance, the reward-box cinematic, the decoy
+    /// breaker and the door wait all freeze the body through this, and they used to share the one
+    /// isStopped with no record of who set it: the first to let go released everyone (a door wait
+    /// ending mid-cinematic walked the Nemesis out of the shot). Now the body moves again only when
+    /// the last owner has let go. A release that lands while the agent is off (dormant, off the
+    /// NavMesh) is applied the moment it is back, and an owner destroyed without letting go is
+    /// dropped (<see cref="TickBodyHold"/>).
     /// </summary>
-    public void SetExternalHold(bool hold)
+    /// <param name="owner">Whoever holds; the same object releases it. Not null.</param>
+    public void SetExternalHold(object owner, bool hold)
     {
-        if (navAgent == null || !navAgent.isActiveAndEnabled || !navAgent.isOnNavMesh) return;
+        if (owner == null) return;
 
-        navAgent.isStopped = hold;
-        if (hold) navAgent.velocity = Vector3.zero;
+        if (hold) bodyHolders.Add(owner);
+        else bodyHolders.Remove(owner);
+        ApplyBodyHold();
+    }
+
+    /// <summary>Someone is holding the body still (<see cref="SetExternalHold"/>).</summary>
+    public bool IsBodyHeld => bodyHolders.Count > 0;
+
+    private readonly HashSet<object> bodyHolders = new HashSet<object>();
+
+    // The agent was not ready when the hold last changed: applied as soon as it is.
+    private bool bodyHoldPending;
+
+    private static readonly System.Predicate<object> IsDestroyedOwner =
+        owner => owner is Object unityObject && unityObject == null;
+
+    private void ApplyBodyHold()
+    {
+        if (navAgent == null || !navAgent.isActiveAndEnabled || !navAgent.isOnNavMesh)
+        {
+            bodyHoldPending = true;
+            return;
+        }
+
+        bodyHoldPending = false;
+        bool held = bodyHolders.Count > 0;
+        navAgent.isStopped = held;
+        if (held) navAgent.velocity = Vector3.zero;
+    }
+
+    /// <summary>Every frame, awake or not: drops owners destroyed while holding, and applies a hold
+    /// change that arrived while the agent was off.</summary>
+    private void TickBodyHold()
+    {
+        if (bodyHolders.Count > 0 && bodyHolders.RemoveWhere(IsDestroyedOwner) > 0) bodyHoldPending = true;
+        if (bodyHoldPending) ApplyBodyHold();
     }
 
     /// <summary>See <see cref="NemesisStuckEscape.IsSuppressed"/>.</summary>
@@ -1420,8 +1476,9 @@ public class NemesisStateManager : StateManager<NemesisStateManager.ENemesisStat
         if (string.IsNullOrWhiteSpace(gate))
         {
             // No gate configured: live from Play, as before. It still runs ChooseSpawnPoint(),
-            // which is a no-op when no spawn points are assigned — so existing scenes that never
-            // filled that list in keep starting the Nemesis exactly where it is placed.
+            // which with no spawn points assigned uses where the Nemesis is placed — so existing
+            // scenes that never filled that list in keep starting it there (once the player is
+            // past the vision fog's start from it).
             Activate();
             return;
         }
@@ -1437,6 +1494,8 @@ public class NemesisStateManager : StateManager<NemesisStateManager.ENemesisStat
 
     public override void Update()
     {
+        TickBodyHold();
+
         // Dormant: no senses, no navigation, no proximity vignette. Checked before the pause
         // guard because a paused game and a Nemesis that has not spawned yet are different
         // things, and neither should tick the FSM.

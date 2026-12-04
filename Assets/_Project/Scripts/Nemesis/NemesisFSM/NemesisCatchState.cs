@@ -99,6 +99,12 @@ public class NemesisCatchState : BaseState<NemesisStateManager.ENemesisState>
     private void Capture()
     {
         phase = ECatchPhase.WaitingForCheckpoint;
+
+        // Only a respawn from THIS capture ends it. One that landed during the pull-out (the player
+        // dying to something else, a checkpoint loaded by hand) set the flag early, and the state
+        // went straight to Grace: repositioning and firing CaptureResolved while the real
+        // capture's fade was still to come.
+        nemesisStateManager.BeginCapture();
         player.OnCaptured();
 
         // Refused: a cinematic has the player frozen (a module blowing up, the wake-up) and

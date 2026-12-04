@@ -22,11 +22,20 @@ using UnityEngine.AI;
 /// on the PlayerLoop, so the continuation still arrives and the stuck watchdog is always given back.
 ///
 /// SETUP: goes on the Nemesis root, next to the NemesisStateManager. It needs no references.
+///
+/// INACTIVE SINCE 03/12 (Iñaki): no scene has NavMeshLinks or low passes any more (they were for the
+/// old stairs and specific accesses), so <see cref="crossLinksByHand"/> is off and this component
+/// stands aside in Awake: it leaves the agent's automatic traversal alone and never runs. Kept, not
+/// deleted, in case links come back; turning the toggle on restores everything below.
 /// </summary>
 [RequireComponent(typeof(NemesisStateManager))]
 public class NemesisLinkUser : MonoBehaviour
 {
-    // Nothing is serialised on this component. The speeds live in SO_NemesisMovement next to the ones
+    [Tooltip("Cross NavMeshLinks by hand (and strike NemesisBreakLink barriers). Off since 03/12: " +
+             "no scene uses links, and with it off Unity crosses any link on its own.")]
+    [SerializeField] private bool crossLinksByHand = false;
+
+    // The speeds live in SO_NemesisMovement next to the ones
     // the NavMeshAgent uses. The fallbacks are only reached when the SO is missing, which
     // ValidateReferences already reports as an error: they exist so a broken prefab still crosses its
     // links instead of freezing halfway across one on a speed of 0.
@@ -64,6 +73,13 @@ public class NemesisLinkUser : MonoBehaviour
 
     private void Awake()
     {
+        // Inactive: Unity keeps its own traversal, and nothing here runs.
+        if (!crossLinksByHand)
+        {
+            enabled = false;
+            return;
+        }
+
         stateManager = GetComponent<NemesisStateManager>();
         agent = GetComponent<NavMeshAgent>();
         if (agent == null && stateManager != null) agent = stateManager.NavAgent;
@@ -129,15 +145,9 @@ public class NemesisLinkUser : MonoBehaviour
     /// </summary>
     private void HoldStill(bool hold)
     {
-        if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
-        {
-            agent.isStopped = hold;
-
-            // Zeroed as well as stopped: isStopped halts the steering but leaves whatever velocity the
-            // agent had built up, and a body that keeps drifting for a few tenths of a second after
-            // being told to wait ends up inside the barrier.
-            if (hold) agent.velocity = Vector3.zero;
-        }
+        // The state manager's owned hold (stopped and velocity zeroed: a body that keeps drifting
+        // for a few tenths of a second after being told to wait ends up inside the barrier).
+        if (stateManager != null) stateManager.SetExternalHold(this, hold);
 
         // Not over a capture: Catch set the grab gait on entry and owns it.
         if (stateManager == null || IsCapturing) return;
@@ -212,8 +222,10 @@ public class NemesisLinkUser : MonoBehaviour
         }
         finally
         {
-            // A strike cut short (a capture, a respawn) must not leave it frozen in the pose.
+            // A strike cut short (a capture, a respawn) must not leave it frozen in the pose, nor
+            // stopped: HoldStill(false) above is skipped when the waits are cancelled.
             if (stateManager != null) stateManager.EndStrike();
+            if (stateManager != null) stateManager.SetExternalHold(this, false);
             if (stateManager != null) stateManager.PopStuckSuppression();
             isCrossing = false;
         }

@@ -121,12 +121,14 @@ public sealed class RewardBoxCinematic
         heldNemeses.Clear();
         foreach (NemesisStateManager nemesis in Object.FindObjectsByType<NemesisStateManager>())
         {
-            if (!nemesis.IsActive || !nemesis.IsAgentReady || nemesis.NavAgent.isStopped) continue;
+            // Held even if something else already stops it (a door wait): holds have owners now,
+            // so that one ending no longer releases the shot's.
+            if (!nemesis.IsActive || !nemesis.IsAgentReady) continue;
 
             // Standing still with a path reads as wedged to the watchdog, which would repath and
             // then warp it away mid-shot (same reason as the Director's staged entrance).
             nemesis.PushStuckSuppression();
-            nemesis.SetExternalHold(true);
+            nemesis.SetExternalHold(this, true);
             heldNemeses.Add(nemesis);
         }
     }
@@ -136,7 +138,7 @@ public sealed class RewardBoxCinematic
         foreach (NemesisStateManager nemesis in heldNemeses)
         {
             if (nemesis == null) continue;
-            nemesis.SetExternalHold(false);
+            nemesis.SetExternalHold(this, false);
             nemesis.PopStuckSuppression();
         }
         heldNemeses.Clear();

@@ -113,6 +113,9 @@ public class PlayerGrabGesture : MonoBehaviour, IInteractionReach
         // A disabled player has no animation to blend into: leave the arms as the Animator has them.
         rightArm.Active = false;
         leftArm.Active = false;
+
+        // Nor a turn left half done: back on, the body would finish it toward an old target.
+        turnDegrees = turnSeconds = turnElapsed = turnApplied = 0f;
     }
 
     // ── IInteractionReach ───────────────────────────────────────────────────

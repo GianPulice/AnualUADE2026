@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -43,9 +44,31 @@ public class NemesisEscalation : Singleton<NemesisEscalation>, ISessionResettabl
     public SO_NemesisEscalation ActiveEscalation =>
         escalation != null ? escalation : EnsureFallbackEscalation();
 
-    /// <summary>Completed puzzles right now, 0 without a PuzzleStateManager.</summary>
-    public int CompletedPuzzles =>
-        PuzzleStateManager.Exists ? PuzzleStateManager.Instance.CompletedPuzzleCount : 0;
+    /// <summary>
+    /// Completed puzzles right now, as they count for the tier: only the Nemesis's own area's when
+    /// it was handed one (<see cref="NemesisController.EscalationPuzzleIds"/>: in Zona 2, its three
+    /// sub-puzzles, so Zona 1's completed puzzles do not start it at the top tier), every completed
+    /// one otherwise. 0 without a PuzzleStateManager.
+    /// </summary>
+    public int CompletedPuzzles
+    {
+        get
+        {
+            if (!PuzzleStateManager.Exists) return 0;
+            PuzzleStateManager puzzles = PuzzleStateManager.Instance;
+
+            NemesisController controller = nemesis != null ? nemesis.NemesisController : null;
+            IReadOnlyList<string> areaPuzzles = controller != null ? controller.EscalationPuzzleIds : null;
+            if (areaPuzzles == null || areaPuzzles.Count == 0) return puzzles.CompletedPuzzleCount;
+
+            int completed = 0;
+            for (int i = 0; i < areaPuzzles.Count; i++)
+            {
+                if (puzzles.IsPuzzleCompleted(areaPuzzles[i])) completed++;
+            }
+            return completed;
+        }
+    }
 
     /// <summary>The tier index that applies now (the F10 override when set); -1 = authored tuning.
     /// </summary>

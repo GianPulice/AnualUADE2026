@@ -558,6 +558,8 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     private const string FALL_STAND_UP_SPEED_PARAM = "fallStandUpSpeed";
     private const string FALL_STAND_UP_CLIP = "Init Stand Up (Player Rig)";
     private static readonly int FallingHash = Animator.StringToHash(FALLING_PARAM);
+    // Must match PlayerFallingSetup.FallingStateName.
+    private static readonly int FallingStateHash = Animator.StringToHash("Falling");
     private static readonly int KnockedDownHash = Animator.StringToHash(KNOCKED_DOWN_PARAM);
     private static readonly int FallStandUpSpeedHash = Animator.StringToHash(FALL_STAND_UP_SPEED_PARAM);
     private bool hasFallingParam;
@@ -1464,6 +1466,11 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     {
         if (!hasKnockedDownParam || !TryGetStandUpState(EStandUp.AfterFall, out int hash)) return;
 
+        // Only the Falling state leads into the impact. A fall that never got there (crouched or
+        // pushing: those states have no way into it) lands on its feet, instead of lying frozen in
+        // that pose and then snapping face down into the stand-up.
+        if (!IsInFallingState()) return;
+
         standUpKind = EStandUp.AfterFall;
         standUpStateHash = hash;
         standUpPhase = EStandUpPhase.Knocked;
@@ -1483,6 +1490,15 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         }
 
         SetKnockedDown(true);
+    }
+
+    /// <summary>Layer 0 is in the Falling state, or blending into it.</summary>
+    private bool IsInFallingState()
+    {
+        if (animController == null) return false;
+        if (animController.GetCurrentAnimatorStateInfo(0).shortNameHash == FallingStateHash) return true;
+        return animController.IsInTransition(0) &&
+               animController.GetNextAnimatorStateInfo(0).shortNameHash == FallingStateHash;
     }
 
     /// <summary>

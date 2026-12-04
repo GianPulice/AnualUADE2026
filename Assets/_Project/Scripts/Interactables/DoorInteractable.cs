@@ -750,6 +750,23 @@ private void CacheClosedRotation()
     /// </summary>
     private void RefreshNemesisBlock()
     {
+        bool carvedBefore = IsCarvingForNemesis;
+        ApplyNemesisBlock();
+        if (IsCarvingForNemesis != carvedBefore) NemesisBlockChanged?.Invoke(this);
+    }
+
+    /// <summary>
+    /// A door started or stopped carving its doorway out of the Nemesis's NavMesh (sealed, unlocked
+    /// for the first time, a sequence lock lifted). What the Nemesis can reach changed with it:
+    /// NemesisController rebuilds its route graph's islands from this (03/12), which before only
+    /// happened when a route unlocked.
+    /// </summary>
+    public static event System.Action<DoorInteractable> NemesisBlockChanged;
+
+    private bool IsCarvingForNemesis => blockObstacle != null && blockObstacle.enabled && blockObstacle.carving;
+
+    private void ApplyNemesisBlock()
+    {
         bool block = sequenceLocked || !nemesisCanOpen || LockedForNemesis;
 
         if (block)

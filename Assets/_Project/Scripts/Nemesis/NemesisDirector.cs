@@ -969,7 +969,7 @@ public class NemesisDirector : Singleton<NemesisDirector>
 
             // Held rather than dormant: dormant would switch its senses off too, and the point of
             // the beat is that it has ALREADY seen you. It stands there knowing.
-            nemesis.SetExternalHold(true);
+            nemesis.SetExternalHold(this, true);
 
             // The peek: the model's unused E_First_Contact clip, one hand on the wall it is standing
             // against and the other stretched at the player. Handed back in the finally.
@@ -991,7 +991,7 @@ public class NemesisDirector : Singleton<NemesisDirector>
         finally
         {
             nemesis.EndPeek();
-            nemesis.SetExternalHold(false);
+            nemesis.SetExternalHold(this, false);
             nemesis.PopStuckSuppression();
             isStagingEntrance = false;
         }
@@ -1551,6 +1551,11 @@ public class NemesisDirector : Singleton<NemesisDirector>
             return;
         }
 
+        // Nor while its steps can still be heard: they carry in a straight line, through walls, as
+        // far as its FootstepEmitter's Max Distance (22 m since 03/12, louder on purpose), further
+        // than the NavMesh distance above. Read off the emitter, so retuning the steps keeps this.
+        if (Vector3.Distance(player.position, nemesis.transform.position) < NemesisStepReach()) return;
+
         // Retried on the next tick if nothing is safe yet: the player walking on usually fixes it.
         if (nemesis.NemesisController.ChooseSpawnPoint() == null) return;
 
@@ -1564,6 +1569,16 @@ public class NemesisDirector : Singleton<NemesisDirector>
             returnDueAt = Time.time + pacing.RollVanishReturnDelay();
             returnGiveUpAt = returnDueAt + pacing.VanishReturnRetrySeconds;
         }
+    }
+
+    private FootstepEmitter nemesisSteps;
+
+    /// <summary>How far the Nemesis's footsteps carry (its FootstepEmitter's Max Distance), 0 without
+    /// one.</summary>
+    private float NemesisStepReach()
+    {
+        if (nemesisSteps == null && nemesis != null) nemesisSteps = nemesis.GetComponentInChildren<FootstepEmitter>();
+        return nemesisSteps != null ? nemesisSteps.MaxDistance : 0f;
     }
 
     /// <summary>

@@ -281,12 +281,14 @@ public class NemesisDoorUser : MonoBehaviour
         isWaitingForDoor = true;
         stateManager.PushStuckSuppression();
 
+        // Through the state manager's owned hold, not isStopped directly: written straight, the end of
+        // this wait released a hold someone else had put on meanwhile (a cinematic, the Director).
         bool stopped = false;
         try
         {
             if (agent.isOnNavMesh)
             {
-                agent.isStopped = true;
+                stateManager.SetExternalHold(this, true);
                 stopped = true;
             }
 
@@ -295,8 +297,7 @@ public class NemesisDoorUser : MonoBehaviour
         }
         finally
         {
-            if (stopped && agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
-                agent.isStopped = false;
+            if (stopped && stateManager != null) stateManager.SetExternalHold(this, false);
 
             if (stateManager != null) stateManager.PopStuckSuppression();
             isWaitingForDoor = false;

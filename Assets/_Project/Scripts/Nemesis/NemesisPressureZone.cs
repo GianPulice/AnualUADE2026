@@ -33,6 +33,13 @@ public class NemesisPressureZone : MonoBehaviour
              "nivel, como mala suerte — que es lo que se busca.")]
     [SerializeField, Min(1f)] private float radius = 12f;
 
+    [Tooltip("Metros por encima y por debajo del centro que todavía cuentan como 'acá'; lo que está " +
+             "más arriba o más abajo es otro piso, aunque caiga dentro del radio en planta. Con el " +
+             "centro a la altura del piso de la zona, ~2.5 deja afuera los pisos de al lado.\n\n" +
+             "0 = sin límite de altura: la zona abarca todos los pisos dentro del radio. Así se usan " +
+             "hoy las de Zona 2 (este / centro / oeste, a través de sus tres pisos).")]
+    [SerializeField, Min(0f)] private float halfHeight = 0f;
+
     private static readonly List<NemesisPressureZone> active = new List<NemesisPressureZone>();
 
     /// <summary>
@@ -84,12 +91,15 @@ public class NemesisPressureZone : MonoBehaviour
         return null;
     }
 
-    /// <summary>Whether a point is inside this zone. Flat: the zone names a place on the level,
-    /// and a room directly above another is not the same place — but it is close enough
-    /// vertically that a spherical test would swallow it whole.</summary>
+    /// <summary>Whether a point is inside this zone. A cylinder: the radius measured flat, and, when
+    /// <see cref="halfHeight"/> is set, only within that much of the centre's height. The zone names
+    /// a place on the level, and a sphere would swallow the room above whole. With no height limit
+    /// (the default, and Zona 2's east/centre/west zones) it spans every storey inside the radius;
+    /// the limit is there for a zone that must not reach the floor above or below (03/12).</summary>
     public bool Contains(Vector3 point)
     {
         Vector3 offset = point - Center;
+        if (halfHeight > 0f && Mathf.Abs(offset.y) > halfHeight) return false;
         offset.y = 0f;
         return offset.sqrMagnitude <= radius * radius;
     }

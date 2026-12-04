@@ -653,8 +653,8 @@ MonoBehaviour:
   minSpeed: 0.35
   teleportThreshold: 2
   minStepInterval: 0.12
-  minDistance: 2
-  maxDistance: 10
+  minDistance: 6
+  maxDistance: 22
   rolloff: 1
   pitchMultiplier: 0.6
   volumeScale: 1
@@ -662,7 +662,7 @@ MonoBehaviour:
   occluderMask:
     serializedVersion: 2
     m_Bits: 2048
-  occludedVolume: 0.5
+  occludedVolume: 0.8
   probeMask:
     serializedVersion: 2
     m_Bits: 4121

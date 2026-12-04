@@ -14,6 +14,9 @@ using UnityEngine.AI;
 /// walking up, the strike and the crossing are the Nemesis's (<c>NemesisLinkUser</c>, which finds
 /// this on the link it steps onto).
 ///
+/// INACTIVE SINCE 03/12: no scene has one, and <c>NemesisLinkUser.crossLinksByHand</c> is off, so
+/// nothing would strike it. Kept for when low passes come back: turn that toggle on first.
+///
 /// HOW THE NEMESIS IS KEPT OUT. Not by the bake: the barrier carries a carving NavMeshObstacle, so the
 /// floor under it is cut while it stands and comes back by itself when it is raised. The NavMeshLink
 /// on this object bridges that cut, and is what the Nemesis's path takes; once the barrier is up and

@@ -1922,6 +1922,11 @@ leaves the search time alone (plan D31).
   level's scene loads and on every completion, respawn, activation and Nemesis state change. It
   never tallies `OnPuzzleCompleted`: a checkpoint restore refills the set without the event, and a
   rollback lowers the tier with it.
+  - **Only the area's puzzles, when it has some** (03/12). `NemesisZoneWake` hands the Nemesis its
+    puzzle ids with its routes (`NemesisController.ReplaceArea` → `EscalationPuzzleIds`), and the
+    count is then how many of those are completed. Zona 1 and Zona 2 share one scene and one
+    session, so the plain count carried Zona 1's puzzles in and Zona 2 opened at the top tier. With
+    no area ids (the testbed) it is `CompletedPuzzleCount`, as before.
   - The scene load is the one the route needs. It lands after the Nemesis's Awake and before its
     Start, and the Nemesis enters Patrolling, rolling its first cycle's route chances, **before** it
     raises `OnActivated`. The Nemesis is looked up in the scene that loaded, since on a Retry the

@@ -60,7 +60,10 @@ public class NemesisController : MonoBehaviour
              "soon as the player walks on or turns round.\n\n" +
              "So place these apart, behind cover, and away from wherever the player will be " +
              "standing when the activating puzzle completes. If the Nemesis never shows up, the " +
-             "console says which of the three tests everything failed.")]
+             "console says which of the three tests everything failed.\n\n" +
+             "Never closer than the player's vision fog start, either. Empty, or with no point " +
+             "that takes the warp, the Nemesis spawns where it is placed, under that same fog " +
+             "rule.")]
     [SerializeField] private List<Transform> spawnPoints = new List<Transform>();
 
     [SerializeField] private NemesisStateManager stateManager;
@@ -225,6 +228,16 @@ public class NemesisController : MonoBehaviour
     /// Read by <see cref="NemesisStateManager"/>, which owns the dormant/awake gate.</summary>
     public string ActivatedByPuzzleId => activatedByPuzzleId;
 
+    /// <summary>
+    /// The puzzles <see cref="NemesisEscalation"/> counts for this Nemesis's difficulty: the ones of
+    /// the area it was handed (<see cref="ReplaceArea"/>; Zona 2's three sub-puzzles). Empty = every
+    /// completed puzzle counts, as before. Without it the session-wide count carried Zona 1's puzzles
+    /// in, and Zona 2 opened at the top tier with its 0 / 2 / 3 progression never seen (03/12).
+    /// </summary>
+    public IReadOnlyList<string> EscalationPuzzleIds => escalationPuzzleIds;
+
+    private readonly List<string> escalationPuzzleIds = new List<string>();
+
     /// <summary>No puzzle wakes it: only <see cref="NemesisStateManager.ActivateInPlace"/>, called
     /// by the escape cinematic. Read by <see cref="NemesisStateManager"/>.</summary>
     public bool WakeOnlyFromScript => wakeOnlyFromScript;
@@ -235,11 +248,35 @@ public class NemesisController : MonoBehaviour
     {
         if (stateManager == null) stateManager = GetComponent<NemesisStateManager>();
 
-        // Static event: subscribed in Awake and released in OnDestroy, per docs/CLAUDE.md.
+        // Static events: subscribed in Awake and released in OnDestroy, per docs/CLAUDE.md.
         NemesisEvents.OnStateChanged += HandleStateChanged;
+        DoorInteractable.NemesisBlockChanged += HandleDoorBlockChanged;
     }
 
-    private void OnDestroy() => NemesisEvents.OnStateChanged -= HandleStateChanged;
+    private void OnDestroy()
+    {
+        NemesisEvents.OnStateChanged -= HandleStateChanged;
+        DoorInteractable.NemesisBlockChanged -= HandleDoorBlockChanged;
+    }
+
+    // ── Doors that change what it can reach (03/12) ─────────────────────────
+
+    // A door carving its doorway out of the NavMesh, or giving it back, changes which waypoints
+    // share an island, and the route graph only re-measured that when a route unlocked: a room
+    // behind a door the player unlocked stayed out of every patrol, and one behind a door the
+    // escape sealed stayed in it (the Nemesis pressed against the leaf until the watchdog warped
+    // it). The next rebuild is forced instead, once the carve has had time to reach the NavMesh
+    // (carveOnlyStationary: the carving lands a few frames later, and a path query before it
+    // would measure the old mesh).
+    private const float DoorCarveSettleSeconds = 0.5f;
+    private bool doorBlocksChanged;
+    private float doorBlocksChangedAt;
+
+    private void HandleDoorBlockChanged(DoorInteractable door)
+    {
+        doorBlocksChanged = true;
+        doorBlocksChangedAt = Time.time;
+    }
 
     // ── The hunt, for D40 ───────────────────────────────────────────────────
 
@@ -411,11 +448,16 @@ public class NemesisController : MonoBehaviour
         SO_NemesisData data = Data;
         int before = routeGraph.BuildVersion;
 
+        // A door's carve changed since the last build, and has had time to land: islands re-measured.
+        bool force = doorBlocksChanged && Time.time - doorBlocksChangedAt >= DoorCarveSettleSeconds;
+        if (force) doorBlocksChanged = false;
+
         routeGraph.Rebuild(routes,
                            data != null ? data.ClusterRadius : 12f,
                            data != null ? data.MaxClusterSize : 5,
                            data != null ? data.WaypointSatellites : 0,
-                           data != null ? data.WaypointSatelliteRadius : 4f);
+                           data != null ? data.WaypointSatelliteRadius : 4f,
+                           force: force);
 
         // A route unlocking mid-run (a puzzle solved) really rebuilds the graph, and the cluster
         // sweep's current tour and recency list hold indices into the lists that were just replaced.
@@ -965,8 +1007,20 @@ public class NemesisController : MonoBehaviour
     ///
     /// The walk starts over: the graph is rebuilt and the next patrol cycle picks among the new routes.
     /// </summary>
-    public void ReplaceArea(IReadOnlyList<NemesisRoute> areaRoutes, IReadOnlyList<Transform> areaSpawnPoints)
+    /// <param name="areaPuzzleIds">The area's own puzzles, the only ones its difficulty escalation
+    /// counts (<see cref="EscalationPuzzleIds"/>). Null or empty = every completed puzzle counts.</param>
+    public void ReplaceArea(IReadOnlyList<NemesisRoute> areaRoutes, IReadOnlyList<Transform> areaSpawnPoints,
+                            IReadOnlyList<string> areaPuzzleIds = null)
     {
+        escalationPuzzleIds.Clear();
+        if (areaPuzzleIds != null)
+        {
+            for (int i = 0; i < areaPuzzleIds.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(areaPuzzleIds[i])) escalationPuzzleIds.Add(areaPuzzleIds[i]);
+            }
+        }
+
         routes.Clear();
         for (int i = 0; i < areaRoutes.Count; i++)
         {
@@ -1008,14 +1062,67 @@ public class NemesisController : MonoBehaviour
     ///
     /// callback) instead of firing them together.
     /// </summary>
-    /// <returns>The chosen spawn point, or null if none of them is safe to use.</returns>
+    /// <b>Where it was placed is the safeguard</b> (03/12, Iñaki): with no spawn points, or when every
+    /// safe one refuses the warp (a marker off the NavMesh), the Nemesis spawns on its own transform
+    /// — but only past the player's vision fog start (<see cref="FogClearDistance"/>), so the body
+    /// that appears is never one the player sees in the clear. Too close, it waits like any other
+    /// "not yet". It used to activate wherever the dormant body sat when the warp failed, and to
+    /// never wake at all with an empty list.
+    /// </summary>
+    /// <returns>The chosen spawn point (its own transform for the safeguard), or null if nowhere is
+    /// safe to use yet.</returns>
     public Transform ChooseSpawnPoint()
     {
-        Transform chosen = SelectSpawnPoint();
-        if (chosen == null) return null;
+        if (spawnPoints == null || spawnPoints.Count == 0) return SpawnInPlace();
 
-        WarpTo(chosen);
-        return chosen;
+        Transform chosen = SelectSpawnPoint();
+        if (chosen == null) return null;   // None safe right now: "not yet".
+
+        // A safe point whose marker is off the NavMesh refuses the warp: the next safe one, rolled
+        // the same way, and the safeguard when none of them takes it.
+        while (chosen != null)
+        {
+            if (WarpTo(chosen)) return chosen;
+
+            int index = hiddenSpawnCandidatesBuffer.IndexOf(chosen);
+            if (index < 0) break;
+            hiddenSpawnCandidatesBuffer.RemoveAt(index);
+            hiddenSpawnDistancesBuffer.RemoveAt(index);
+            chosen = hiddenSpawnCandidatesBuffer.Count > 0
+                ? PickWeightedSpawnPoint(hiddenSpawnCandidatesBuffer, hiddenSpawnDistancesBuffer)
+                : null;
+        }
+
+        return SpawnInPlace();
+    }
+
+    /// <summary>
+    /// The safeguard: its own transform, snapped onto the NavMesh. Null while the player is closer
+    /// than the fog's clear range, or with no NavMesh under it.
+    /// </summary>
+    private Transform SpawnInPlace()
+    {
+        Transform player = PlayerRegistry.CurrentTransform;
+        if (player != null && FlatDistance(transform.position, player.position) < FogClearDistance()) return null;
+
+        if (stateManager != null && !stateManager.WarpTo(transform.position)) return null;
+        return transform;
+    }
+
+    /// <summary>
+    /// How far the player sees in the clear: the vision fog's start distance, as the shader has it
+    /// (the global the active SO_VisionFogConfig writes). Past it the fog starts to eat things. 0
+    /// with no fog written, which puts no floor on anything.
+    /// </summary>
+    private static float FogClearDistance() =>
+        Mathf.Max(0f, Shader.GetGlobalFloat(VisionFogState.Ids.VisionStart));
+
+    // Level distance, like the fog measures it.
+    private static float FlatDistance(Vector3 a, Vector3 b)
+    {
+        Vector3 delta = a - b;
+        delta.y = 0f;
+        return delta.magnitude;
     }
 
     /// <summary>
@@ -1135,6 +1242,10 @@ public class NemesisController : MonoBehaviour
         if (player == null) return SpawnSafety.FarBehindAndOccluded;
 
         if (distance < MinSpawnDistance()) return SpawnSafety.TooClose;
+
+        // Never where the player sees in the clear: past the vision fog's start, in a straight
+        // line (the fog does not follow the NavMesh).
+        if (FlatDistance(point, player.position) < FogClearDistance()) return SpawnSafety.TooClose;
 
         if (IsInPlayerView(point, player)) return SpawnSafety.FarButInView;
 
@@ -1259,15 +1370,13 @@ public class NemesisController : MonoBehaviour
     /// whole session, and every state's guard then makes it stand still), dropping the cached
     /// route verdict, and resetting the stuck watchdog's sample.
     /// </summary>
-    private void WarpTo(Transform point)
+    /// <returns>false when the state manager refused the warp (the marker is off the NavMesh).</returns>
+    private bool WarpTo(Transform point)
     {
-        if (stateManager != null)
-        {
-            stateManager.WarpTo(point.position);
-            return;
-        }
+        if (stateManager != null) return stateManager.WarpTo(point.position);
 
         transform.position = point.position;
+        return true;
     }
 
     // ── Cluster gizmos ──────────────────────────────────────────────────────

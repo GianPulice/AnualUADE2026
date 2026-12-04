@@ -44,8 +44,11 @@ public class NemesisZoneWake : MonoBehaviour
              "spawn más seguro, fuera de vista.")]
     [SerializeField] private NemesisGateEntrance entrance;
 
-    [Tooltip("Solo para cargar una partida: si al cargar ya está resuelto alguno de estos puzzles, " +
-             "despierta en un spawn, sin cinemática. En vivo lo despiertan los objetos de arriba.\n\n" +
+    [Tooltip("Los puzzles de esta parte. Dos usos:\n" +
+             "- Al cargar una partida: si ya está resuelto alguno, despierta en un spawn, sin " +
+             "cinemática. En vivo lo despiertan los objetos de arriba.\n" +
+             "- La escalada de dificultad cuenta solo estos desde que despierta acá (no los de la " +
+             "Zona 1): 1 resuelto = nivel base, 2 = nivel 2, 3 = nivel 3.\n\n" +
              "Zona 2: p2_sp1_calderas, p2_sp2_switches, p2_sp3_mechanism.")]
     [PuzzleId]
     [SerializeField] private List<string> wakePuzzleIds = new List<string>();
@@ -56,7 +59,8 @@ public class NemesisZoneWake : MonoBehaviour
 
     [Tooltip("Where it may appear, and where a capture puts it back. They replace the Nemesis's own " +
              "too. Same rules as NemesisController's: apart from each other, behind cover, and away " +
-             "from where the player stands when the puzzles above complete. Empty, it never appears.")]
+             "from where the player stands when the puzzles above complete. Empty, it appears where " +
+             "it stands, once the player is past the vision fog's start.")]
     [SerializeField] private List<Transform> spawnPoints = new List<Transform>();
 
     private bool woken;
@@ -111,10 +115,12 @@ public class NemesisZoneWake : MonoBehaviour
 
         if (spawnPoints.Count == 0)
             Debug.LogWarning($"[{nameof(NemesisZoneWake)}] '{name}' has no spawn points: the Nemesis " +
-                             "goes to sleep and never appears.", this);
+                             "appears where it stands, once the player is past the vision fog's start.", this);
 
         // The area first, whichever way it comes out: it patrols these routes once it is free.
-        if (nemesis.NemesisController != null) nemesis.NemesisController.ReplaceArea(routes, spawnPoints);
+        // Its puzzles go with it: they are the ones its difficulty escalation counts from here on.
+        if (nemesis.NemesisController != null)
+            nemesis.NemesisController.ReplaceArea(routes, spawnPoints, wakePuzzleIds);
 
         // The entrance shows it coming out; once the shot is over it is moved to a spawn point like
         // any other wake. The arrival vestibule's NavMesh does not reach the zone's floors, so left
