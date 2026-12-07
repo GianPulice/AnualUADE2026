@@ -200,6 +200,12 @@ divergences as decisions, not as bugs to fix back:
   Deoccluder plus a pivot that drops on crouch (`SO_CameraConfig.CrouchPivotDrop`). The spec's
   `shoulderOffset`, `maxVerticalAngle` (80) and camera-wall raycast are all present; `fov` ships at
   72 rather than the spec's 70, and `crouchSpeedMultiplier` at 0.45 rather than 0.6.
+  **The Deoccluder is the spring arm, and its blind spot must fit inside the capsule:**
+  `MinimumDistanceFromTarget + 2 × CameraRadius` stays under the capsule radius (0.3). It ships at
+  0.05 + 2 × 0.12 = 0.29. Its sweep starts that far from the pivot and misses whatever already
+  overlaps the first sphere, so raising either value lets the camera go through a wall the player has
+  their back to (at 0.4 / 0.2, 6.7% of sampled Zona 2 shots ended behind geometry; now 0.1%).
+  Geometry the camera must not cross needs a collider on Default, Ground, Wall or Props.
 - **Crouch is not a plain toggle.** Standing up is gated by `HasHeadroomToStand()` against
   `standBlockMask`, with a `wantsToStand` latch honoured the frame the ceiling clears. A C press
   under a duct does nothing, on purpose. The same rule covers a *lock*: a plain `IsDisabled = true`
@@ -228,7 +234,9 @@ calls `GameInput.ReleaseSprint()` on exit, so stopping, crouching or hiding ends
 only while Ctrl is held: `PlayerStateManager.InputUpdate` crouches on the press and asks to stand on
 the release, through the same `wantsToStand` / `HasHeadroomToStand()` latch. It reacts to edges only,
 never to the held state, so a crouch another system set (a box released, a capture) is not undone.
-Key `Settings_CrouchToggle`, read by `GameInput.CrouchToggleMode`.
+Key `Settings_CrouchToggle`, read by `GameInput.CrouchToggleMode`. In both modes Ctrl is ignored while
+a box is grabbed (`IsInteracting`): there is no crouched push, and `IsCrouch` alone drops the camera and
+shortens the Nemesis's sight.
 
 **Settings, what applies each control** (all on `SettingsModel.OnSettingsApplied` unless noted):
 Brightness / Contrast / Gamma → `PostProcessSettingsApplier` (Data, on the Global Volume), **live while
@@ -908,7 +916,8 @@ which would otherwise find the boxes still in their baskets and solve the puzzle
   (`ValveInteractable.SnapToStoredPosition`), `LeverPanelController`, `SwitchPanelController`. Each
   registers in OnEnable.
 - Listeners of `Restarted`: `PuzzleRewardBox` (locked and red again, locks back on their hasps
-  through `RewardBoxRig.Close`, holds the next solve for its opening) and `PuzzleGate` (shut again,
+  through `RewardBoxRig.Close`, holds the next solve for its opening; `Close` samples frame 0 of the
+  `Open` clips first, because the `Closed` states have no clip and write nothing) and `PuzzleGate` (shut again,
   silently: the keypad's `AccessDoor`, the Zona 1 gates the first panel opens).
 - **The checkpoint's snapshot still says "solved"**, so `PuzzleCaptureRestart` keeps `Pending` (restarted,
   not solved again) and re-runs `ResetState` after every later rollback until `OnPuzzleCompleted`

@@ -85,12 +85,14 @@ public class RewardBoxRig : MonoBehaviour
     }
 
     // Where a lock hangs on its hasp: its parent and its pose in it. A falling lock leaves the box's
-    // hierarchy (Detach), so putting it back needs this.
+    // hierarchy (Detach), so putting it back needs this. The scale too: leaving the hierarchy rewrites
+    // localScale to keep the size it had in the world.
     private struct LockHome
     {
         public Transform Parent;
         public Vector3 LocalPosition;
         public Quaternion LocalRotation;
+        public Vector3 LocalScale;
     }
 
     private readonly List<GlowSlot> glowSlots = new List<GlowSlot>();
@@ -138,6 +140,13 @@ public class RewardBoxRig : MonoBehaviour
     /// </summary>
     public void Close(SO_RewardBoxConfig config)
     {
+        // Closed has no clip and Write Defaults is off, so entering it writes nothing and the parts
+        // would stay open. The shut pose is the first frame of Open: written first, then kept.
+        PlayLayer(LatchRightLayer, 0f);
+        PlayLayer(LatchLeftLayer, 0f);
+        PlayLayer(LidLayer, 0f);
+        if (HasController) animator.Update(0f);
+
         PlayClosed(LatchRightLayer);
         PlayClosed(LatchLeftLayer);
         PlayClosed(LidLayer);
@@ -276,13 +285,20 @@ public class RewardBoxRig : MonoBehaviour
 
     private static LockHome HomeOf(Transform lockPart) => lockPart == null
         ? default
-        : new LockHome { Parent = lockPart.parent, LocalPosition = lockPart.localPosition, LocalRotation = lockPart.localRotation };
+        : new LockHome
+        {
+            Parent = lockPart.parent,
+            LocalPosition = lockPart.localPosition,
+            LocalRotation = lockPart.localRotation,
+            LocalScale = lockPart.localScale
+        };
 
     private static void Rehang(Transform lockPart, LockHome home)
     {
         if (lockPart == null) return;
         lockPart.SetParent(home.Parent, false);
         lockPart.SetLocalPositionAndRotation(home.LocalPosition, home.LocalRotation);
+        lockPart.localScale = home.LocalScale;
     }
 
     private void SnapLockDown(Side side, SO_RewardBoxConfig config)

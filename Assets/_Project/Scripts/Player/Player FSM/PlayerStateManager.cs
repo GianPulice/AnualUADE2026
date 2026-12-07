@@ -939,7 +939,10 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         // Hold mode (Settings > Controls): the press crouches and the release asks to stand, through
         // the same headroom latch as the toggle. Edges only, never the held state, so a crouch some
         // other system set (a box released, a capture) is not undone by a key that is not down.
-        if (!GameInput.CrouchToggleMode && !PauseManager.IsGameplayInputBlocked)
+        // Not with a box in hand either: there is no crouched push, and the flag alone would drop the
+        // camera and shorten the Nemesis's sight while the character stays standing.
+        bool crouchInputAllowed = !PauseManager.IsGameplayInputBlocked && !isInteracting;
+        if (!GameInput.CrouchToggleMode && crouchInputAllowed)
         {
             if (GameInput.CrouchPressed)
             {
@@ -952,7 +955,7 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
                 else wantsToStand = true;
             }
         }
-        else if (GameInput.CrouchPressed && !PauseManager.IsGameplayInputBlocked)
+        else if (GameInput.CrouchPressed && crouchInputAllowed)
         {
             if (!isCrouch)
             {

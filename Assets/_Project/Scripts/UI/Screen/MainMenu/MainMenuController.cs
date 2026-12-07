@@ -84,6 +84,8 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         view.OnLoadGameClicked += _onLoadGame;
         view.OnSettingsClicked += _onSettings;
         view.OnExitClicked += HandleExit;
+        // The things of the room that work as buttons.
+        MenuRoomButton.Pressed += HandleRoomButton;
 
         if (_saveSlotsController != null)
         {
@@ -106,6 +108,7 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         view.OnLoadGameClicked -= _onLoadGame;
         view.OnSettingsClicked -= _onSettings;
         view.OnExitClicked -= HandleExit;
+        MenuRoomButton.Pressed -= HandleRoomButton;
 
         if (_saveSlotsController != null)
         {
@@ -120,7 +123,20 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
 
     private void OnDestroy()
     {
+        // Both outlive this scene.
+        MenuRoomButton.Pressed -= HandleRoomButton;
         if (SettingsController.Instance != null) SettingsController.Instance.OnClosed -= HandlePanelClosed;
+    }
+
+    private void HandleRoomButton(EMenuOption option)
+    {
+        switch (option)
+        {
+            case EMenuOption.NewGame: HandleNewGame().Forget(); break;
+            case EMenuOption.LoadGame: HandleLoadGame().Forget(); break;
+            case EMenuOption.Settings: HandleSettings().Forget(); break;
+            case EMenuOption.Exit: HandleExit(); break;
+        }
     }
 
     // Load Game and Settings leave the camera at their view; closing them brings it home.
@@ -144,8 +160,12 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         return true;
     }
 
-    private void RefreshLoadGameButton() =>
-        view.SetLoadGameInteractable(_saveSlotsController != null && _saveSlotsController.HasAnySave);
+    private void RefreshLoadGameButton()
+    {
+        bool anySave = _saveSlotsController != null && _saveSlotsController.HasAnySave;
+        view.SetLoadGameInteractable(anySave);
+        MenuRoomButton.SetAvailable(EMenuOption.LoadGame, anySave);
+    }
 
     private void HandleSlotDeleted(int slotIndex) => RefreshLoadGameButton();
 

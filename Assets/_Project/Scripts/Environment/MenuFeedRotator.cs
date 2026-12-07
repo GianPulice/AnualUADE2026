@@ -22,6 +22,11 @@ public class MenuFeedRotator : MonoBehaviour
     [Tooltip("Top row left to right, then the bottom row: the order the first feeds fill them in.")]
     [SerializeField] private MenuMonitorScreen[] screens = new MenuMonitorScreen[0];
 
+    [Tooltip("Optional. While it is on, the monitors it takes are left out.")]
+    [SerializeField] private MenuConsoleScreen console;
+
+    // The screens that show places: the list above without the console's.
+    private readonly List<MenuMonitorScreen> rotating = new List<MenuMonitorScreen>();
     private readonly Queue<int> waiting = new Queue<int>();
     private int[] onScreen = new int[0];
     private int lastSwitched = -1;
@@ -46,18 +51,24 @@ public class MenuFeedRotator : MonoBehaviour
     {
         waiting.Clear();
         lastSwitched = -1;
-        if (feeds == null || feeds.Feeds.Length == 0 || screens.Length == 0) return false;
 
-        onScreen = new int[screens.Length];
-        for (int i = 0; i < screens.Length; i++)
+        // Not isActiveAndEnabled: the console may not have run its OnEnable yet.
+        bool consoleOn = console != null && console.enabled && console.gameObject.activeInHierarchy;
+        rotating.Clear();
+        foreach (MenuMonitorScreen screen in screens)
+            if (screen != null && !(consoleOn && console.Takes(screen))) rotating.Add(screen);
+
+        if (feeds == null || feeds.Feeds.Length == 0 || rotating.Count == 0) return false;
+
+        onScreen = new int[rotating.Count];
+        for (int i = 0; i < rotating.Count; i++)
         {
             onScreen[i] = i % feeds.Feeds.Length;
-            if (screens[i] == null) continue;
-            screens[i].Show(feeds.Feeds[onScreen[i]].picture);
-            screens[i].SetStatic(0f);
+            rotating[i].Show(feeds.Feeds[onScreen[i]].picture);
+            rotating[i].SetStatic(0f);
         }
 
-        for (int i = screens.Length; i < feeds.Feeds.Length; i++) waiting.Enqueue(i);
+        for (int i = rotating.Count; i < feeds.Feeds.Length; i++) waiting.Enqueue(i);
         return true;
     }
 
@@ -69,23 +80,23 @@ public class MenuFeedRotator : MonoBehaviour
                                 DelayType.UnscaledDeltaTime, cancellationToken: token);
 
             int screen = PickScreenToSwitch();
-            if (screens[screen] == null) continue;
+            if (rotating[screen] == null) continue;
 
             await SwitchAsync(screen, token);
         }
     }
 
     /// <summary>
-    /// Which monitor changes next. Any index into <see cref="screens"/>;
+    /// Which monitor changes next. Any index into <see cref="rotating"/>;
     /// <see cref="lastSwitched"/> is the one that changed the previous time (-1 the first time).
     /// </summary>
     // TODO(design): this decides how "alive" the wall feels. Placeholder: any monitor but the last.
     private int PickScreenToSwitch()
     {
-        if (screens.Length < 2) return 0;
-        if (lastSwitched < 0) return UnityEngine.Random.Range(0, screens.Length);
+        if (rotating.Count < 2) return 0;
+        if (lastSwitched < 0) return UnityEngine.Random.Range(0, rotating.Count);
 
-        int pick = UnityEngine.Random.Range(0, screens.Length - 1);
+        int pick = UnityEngine.Random.Range(0, rotating.Count - 1);
         return pick >= lastSwitched ? pick + 1 : pick;
     }
 
@@ -95,6 +106,6 @@ public class MenuFeedRotator : MonoBehaviour
         waiting.Enqueue(onScreen[screen]);
         onScreen[screen] = next;
         lastSwitched = screen;
-        return screens[screen].ChangeAsync(feeds.Feeds[next].picture, feeds.StaticSeconds, token);
+        return rotating[screen].ChangeAsync(feeds.Feeds[next].picture, feeds.StaticSeconds, token);
     }
 }

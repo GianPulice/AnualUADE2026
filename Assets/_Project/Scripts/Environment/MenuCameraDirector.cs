@@ -17,7 +17,8 @@ public enum EMenuView
 /// <summary>
 /// Moves the main menu camera between the views of the room, one CinemachineCamera each (frame a
 /// view by moving its camera). Every move takes the same time whatever the distance, and one in
-/// progress cannot be cut: asking again meanwhile is ignored.
+/// progress cannot be cut: asking again meanwhile is ignored. A view may be reached through another
+/// camera, half the time for each leg: turning the head before getting up and walking.
 /// </summary>
 [DisallowMultipleComponent]
 public class MenuCameraDirector : MonoBehaviour
@@ -27,6 +28,9 @@ public class MenuCameraDirector : MonoBehaviour
     {
         public EMenuView view;
         public CinemachineCamera camera;
+
+        [Tooltip("Optional. Camera passed through on the way to this view.")]
+        public CinemachineCamera passThrough;
     }
 
     private const int LivePriority = 20;
@@ -52,14 +56,11 @@ public class MenuCameraDirector : MonoBehaviour
         View = EMenuView.Home;
         IsMoving = false;
 
-        if (brain != null)
-        {
-            brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.EaseInOut, moveSeconds);
-            // Settings pauses the game while it is open.
-            brain.IgnoreTimeScale = true;
-        }
+        // Settings pauses the game while it is open.
+        if (brain != null) brain.IgnoreTimeScale = true;
 
-        Raise(View);
+        SetBlendSeconds(moveSeconds);
+        Raise(Find(View).camera);
     }
 
     private void OnDisable()
@@ -76,10 +77,17 @@ public class MenuCameraDirector : MonoBehaviour
         try
         {
             View = view;
-            Raise(view);
-            // The brain starts its blend in its LateUpdate, a frame after the priorities change.
-            await UniTask.NextFrame(token);
-            await UniTask.Delay(TimeSpan.FromSeconds(moveSeconds), DelayType.UnscaledDeltaTime, cancellationToken: token);
+            ViewCamera target = Find(view);
+
+            if (target.passThrough != null)
+            {
+                await BlendToAsync(target.passThrough, moveSeconds * 0.5f, token);
+                await BlendToAsync(target.camera, moveSeconds * 0.5f, token);
+            }
+            else
+            {
+                await BlendToAsync(target.camera, moveSeconds, token);
+            }
         }
         finally
         {
@@ -87,12 +95,40 @@ public class MenuCameraDirector : MonoBehaviour
         }
     }
 
-    private void Raise(EMenuView view)
+    private async UniTask BlendToAsync(CinemachineCamera live, float seconds, CancellationToken token)
+    {
+        SetBlendSeconds(seconds);
+        Raise(live);
+        // The brain starts its blend in its LateUpdate, a frame after the priorities change.
+        await UniTask.NextFrame(token);
+        await UniTask.Delay(TimeSpan.FromSeconds(seconds), DelayType.UnscaledDeltaTime, cancellationToken: token);
+    }
+
+    private void SetBlendSeconds(float seconds)
+    {
+        if (brain != null)
+            brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.EaseInOut, seconds);
+    }
+
+    private ViewCamera Find(EMenuView view)
+    {
+        foreach (ViewCamera entry in views)
+            if (entry.view == view) return entry;
+
+        return default;
+    }
+
+    private void Raise(CinemachineCamera live)
     {
         foreach (ViewCamera entry in views)
         {
-            if (entry.camera != null)
-                entry.camera.Priority = entry.view == view ? LivePriority : IdlePriority;
+            SetPriority(entry.camera, live);
+            SetPriority(entry.passThrough, live);
         }
+    }
+
+    private static void SetPriority(CinemachineCamera camera, CinemachineCamera live)
+    {
+        if (camera != null) camera.Priority = camera == live ? LivePriority : IdlePriority;
     }
 }

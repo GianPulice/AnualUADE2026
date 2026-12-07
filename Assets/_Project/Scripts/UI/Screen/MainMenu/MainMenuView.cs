@@ -25,6 +25,10 @@ public class MainMenuView : BaseScreenView
     private const float MenuFadeSeconds = 0.25f;
     private float menuTargetAlpha = 1f;
 
+    /// <summary>Set while the menu is a screen inside the room: it stops taking input when the
+    /// camera leaves, but it does not fade, since the screen is still there.</summary>
+    public bool StaysVisible { get; set; }
+
     public event Action OnNewGameClicked;
     public event Action OnLoadGameClicked;
     public event Action OnSettingsClicked;
@@ -61,7 +65,7 @@ public class MainMenuView : BaseScreenView
     {
         if (menuGroup == null) return;
 
-        menuTargetAlpha = visible ? 1f : 0f;
+        menuTargetAlpha = visible || StaysVisible ? 1f : 0f;
         menuGroup.interactable = visible;
         menuGroup.blocksRaycasts = visible;
         if (!visible && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
