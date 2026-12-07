@@ -33,14 +33,42 @@ public class MainMenuRoom
 
     public void ShowMenu() => view.SetMenuVisible(true);
 
-    /// <summary>The safe zone of that level's save; empty = where a new run starts.</summary>
+    /// <summary>
+    /// The Load Game monitor shows the safe zone of that level's save. Empty = a new run, which the
+    /// New Game monitor always shows: nothing changes.
+    /// </summary>
     public void ShowPlace(string levelId)
     {
-        if (MenuPlayerFeed.Current != null) MenuPlayerFeed.Current.ShowPlace(levelId);
+        if (string.IsNullOrEmpty(levelId)) return;
+        ShowOnLoadMonitor(levelId);
     }
 
-    /// <summary>Where the player is now: the last save played, else any save, else the start.</summary>
-    public void ShowWherePlayerIs() => ShowPlace(LatestSaveLevel());
+    /// <summary>
+    /// Both monitors back to their empty places: the Load Game one shows where the player is now
+    /// (the last save played, else any save, else static).
+    /// </summary>
+    public void ShowWherePlayerIs()
+    {
+        MenuPlayerFeed newGame = MenuPlayerFeed.For(EMenuOption.NewGame);
+        if (newGame != null) newGame.ShowPlayer(false);
+
+        ShowOnLoadMonitor(LatestSaveLevel());
+        MenuPlayerFeed load = MenuPlayerFeed.For(EMenuOption.LoadGame);
+        if (load != null) load.ShowPlayer(false);
+    }
+
+    /// <summary>The monitor of the option just picked shows the player in its place.</summary>
+    public void ShowPlayerIn(EMenuOption option)
+    {
+        MenuPlayerFeed feed = MenuPlayerFeed.For(option);
+        if (feed != null) feed.ShowPlayer(true);
+    }
+
+    private static void ShowOnLoadMonitor(string levelId)
+    {
+        MenuPlayerFeed feed = MenuPlayerFeed.For(EMenuOption.LoadGame);
+        if (feed != null) feed.ShowPlace(levelId);
+    }
 
     private string LatestSaveLevel()
     {

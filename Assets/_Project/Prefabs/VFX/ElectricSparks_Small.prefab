@@ -1,0 +1,207 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &6519513232762511936
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 2610535799853605175, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.b
+      value: 1.448
+      objectReference: {fileID: 0}
+    - target: {fileID: 2610535799853605175, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.g
+      value: 1.67
+      objectReference: {fileID: 0}
+    - target: {fileID: 2610535799853605175, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.r
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 3891431624879805369, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_Name
+      value: ElectricSparks_Small
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: LightsModule.enabled
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSize.scalar
+      value: 0.0784
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSizeY.scalar
+      value: 0.252
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSize.minScalar
+      value: 0.028
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSizeY.minScalar
+      value: 0.098
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: LightsModule.intensityCurve.scalar
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.b
+      value: 1.2126399
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.g
+      value: 1.7706
+      objectReference: {fileID: 0}
+    - target: {fileID: 4983460520886871055, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.r
+      value: 2.6
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: intensity
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: playOnAwake
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].brightness
+      value: 2.6
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].flashSize
+      value: 0.38
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].sparkSize.x
+      value: 0.009
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].sparkSize.y
+      value: 0.021
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].sparkCount.x
+      value: 14
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].sparkCount.y
+      value: 22
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].sparkSpeed.x
+      value: 0.6
+      objectReference: {fileID: 0}
+    - target: {fileID: 6071334063268403639, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: presets.Array.data[0].sparkSpeed.y
+      value: 2.2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: TrailModule.ratio
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: TrailModule.enabled
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSize.scalar
+      value: 0.016
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSpeed.scalar
+      value: 1.7
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSize.minScalar
+      value: 0.007
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startLifetime.scalar
+      value: 0.35
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startSpeed.minScalar
+      value: 0.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.b
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.g
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.r
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startLifetime.minScalar
+      value: 0.12
+      objectReference: {fileID: 0}
+    - target: {fileID: 6982594477534864108, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: SubModule.subEmitters.Array.data[0].emitProbability
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8246342757860779153, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.b
+      value: 0.088
+      objectReference: {fileID: 0}
+    - target: {fileID: 8246342757860779153, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.g
+      value: 0.495
+      objectReference: {fileID: 0}
+    - target: {fileID: 8246342757860779153, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: InitialModule.startColor.maxColor.r
+      value: 1.1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8653256891200908416, guid: 1516f5dee3330574b823f88ee980f625, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 1516f5dee3330574b823f88ee980f625, type: 3}

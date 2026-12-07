@@ -167,7 +167,11 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         MenuRoomButton.SetAvailable(EMenuOption.LoadGame, anySave);
     }
 
-    private void HandleSlotDeleted(int slotIndex) => RefreshLoadGameButton();
+    private void HandleSlotDeleted(int slotIndex)
+    {
+        RefreshLoadGameButton();
+        room.ShowWherePlayerIs();
+    }
 
     /// <summary>
     /// Cursor safety net when entering the menu.
@@ -271,8 +275,9 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
 
         if (!TryStartOption()) return;
 
-        // The monitor changes to the safe zone on the way there; the slots open on arrival.
+        // The monitor shows the player in the safe zone on the way there; the slots open on arrival.
         room.ShowWherePlayerIs();
+        room.ShowPlayerIn(EMenuOption.LoadGame);
         await room.GoToAsync(EMenuView.LoadGame, destroyCancellationToken);
         _saveSlotsController.Show();
     }
@@ -343,9 +348,12 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
 
         enteringGameplay = true;
 
-        // Into the monitor that shows where the player is going, then the level loads.
+        // Into the monitor that shows where the player is going, then the level loads: a new run
+        // through the New Game monitor, a saved one through the Load Game monitor below it.
         room.ShowPlace(placeLevelId);
-        await room.GoToAsync(EMenuView.NewGame, destroyCancellationToken);
+        room.ShowPlayerIn(placeLevelId == null ? EMenuOption.NewGame : EMenuOption.LoadGame);
+        EMenuView into = placeLevelId == null ? EMenuView.NewGame : EMenuView.IntoSaved;
+        await room.GoToAsync(into, destroyCancellationToken);
 
         StopMenuMusic();
         await Close();

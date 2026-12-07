@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
-/// The monitor that does not rotate: it shows where the player is going to be — the room a new run
-/// starts in, or the safe zone of the level a save resumes at.
+/// A monitor that does not rotate and stands for a menu option. At rest it shows some other place;
+/// once its option is picked it cuts, under a burst of static, to where the player is going to be,
+/// with the player in it: the room a new run starts in (New Game), or the safe zone of the level a
+/// save resumes at (Load Game). With no save the Load Game one shows nothing but static.
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(MenuMonitorScreen))]
@@ -16,57 +19,103 @@ public class MenuPlayerFeed : MonoBehaviour
     {
         [Tooltip("levelId of the SO_SaveLevel the save was written at.")]
         public string levelId;
+
+        [Tooltip("The safe zone, with the player in it.")]
         public Texture picture;
     }
 
-    /// <summary>The feed of the loaded menu room; null when the menu runs without it.</summary>
-    public static MenuPlayerFeed Current { get; private set; }
+    private static readonly Dictionary<EMenuOption, MenuPlayerFeed> Loaded = new Dictionary<EMenuOption, MenuPlayerFeed>();
 
-    [Tooltip("Where a new run starts.")]
+    [Tooltip("The menu option this monitor stands for: New Game or Load Game.")]
+    [SerializeField] private EMenuOption role = EMenuOption.NewGame;
+
+    [Tooltip("Another place, shown until the option is picked. Better one the rotating monitors never " +
+             "show, so it is not on two screens at once.")]
+    [SerializeField] private Texture idlePicture;
+
+    [Tooltip("New Game: the room a new run starts in, with the player in it.")]
     [SerializeField] private Texture startPicture;
 
-    [Tooltip("Safe zone of each level a save can resume at.")]
+    [Tooltip("Load Game: safe zone of each level a save can resume at.")]
     [SerializeField] private SavedPlace[] savedPlaces = new SavedPlace[0];
 
     [Tooltip("Length of the burst of static when the picture changes.")]
     [SerializeField, Min(0.02f)] private float staticSeconds = 0.5f;
 
     private MenuMonitorScreen screen;
+    // Where the player is going, with the player in it; null = nowhere (Load Game with no save).
+    private Texture place;
+    private bool picked;
+    // What is on screen; null while it shows nothing but static.
     private Texture shown;
     private CancellationTokenSource change;
 
+    /// <summary>The loaded monitor for that option; null when the menu runs without the room.</summary>
+    public static MenuPlayerFeed For(EMenuOption role) =>
+        Loaded.TryGetValue(role, out MenuPlayerFeed feed) ? feed : null;
+
+    // With nowhere to go there is nothing to stand for: static.
+    private Texture Wanted => place == null ? null : picked ? place : idlePicture;
+
     private void OnEnable()
     {
-        Current = this;
+        Loaded[role] = this;
         screen = GetComponent<MenuMonitorScreen>();
-        shown = startPicture;
+
+        // Load Game waits in static until the menu says which save there is.
+        place = role == EMenuOption.LoadGame ? null : startPicture;
+        picked = false;
+        shown = Wanted;
         screen.Show(shown);
-        screen.SetStatic(0f);
+        screen.SetStatic(shown == null ? 1f : 0f);
     }
 
     private void OnDisable()
     {
         CancelChange();
-        if (Current == this) Current = null;
+        if (For(role) == this) Loaded.Remove(role);
     }
 
-    /// <summary>
-    /// The safe zone of that level's save; the starting room when <paramref name="levelId"/> is
-    /// empty or has no picture.
-    /// </summary>
+    /// <summary>Load Game: where that level's save resumes; none when <paramref name="levelId"/> is empty.</summary>
     public void ShowPlace(string levelId)
     {
-        Texture picture = startPicture;
-        foreach (SavedPlace place in savedPlaces)
+        place = null;
+        foreach (SavedPlace saved in savedPlaces)
         {
-            if (!string.IsNullOrEmpty(levelId) && place.levelId == levelId && place.picture != null)
-                picture = place.picture;
+            if (!string.IsNullOrEmpty(levelId) && saved.levelId == levelId && saved.picture != null)
+                place = saved.picture;
+        }
+        ChangeTo(Wanted);
+    }
+
+    /// <summary>Picked: the player in their place. Not picked: the other place again.</summary>
+    public void ShowPlayer(bool show)
+    {
+        picked = show;
+        ChangeTo(Wanted);
+    }
+
+    private void ChangeTo(Texture picture)
+    {
+        if (picture == shown) return;
+        Texture before = shown;
+        shown = picture;
+        CancelChange();
+
+        if (picture == null)
+        {
+            screen.SetStatic(1f);
+            return;
         }
 
-        if (picture == shown) return;
-        shown = picture;
+        // Out of full static there is nothing to cover: the picture just clears up.
+        if (before == null)
+        {
+            screen.Show(picture);
+            screen.SetStatic(0f);
+            return;
+        }
 
-        CancelChange();
         change = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
         screen.ChangeAsync(picture, staticSeconds, change.Token).Forget();
     }

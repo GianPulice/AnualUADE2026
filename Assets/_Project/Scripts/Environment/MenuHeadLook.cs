@@ -3,38 +3,25 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// The head of whoever sits at the menu desk, on top of the starting view: it follows the pointer a
-/// little, breathes, and turns towards the door while the pointer rests on the right edge (back
-/// with the left one). Only the live orientation changes; the camera object stays where it was
-/// framed.
+/// The head of whoever sits at the menu desk, on top of the starting view: it follows the pointer
+/// and breathes. Only the live orientation changes; the camera object stays where it was framed.
 /// </summary>
 [DisallowMultipleComponent]
 public class MenuHeadLook : CinemachineExtension
 {
     [Header("Following the pointer")]
     [Tooltip("Degrees sideways and up/down with the pointer at the edge of the screen.")]
-    [SerializeField] private Vector2 followDegrees = new Vector2(2.5f, 1.5f);
+    [SerializeField] private Vector2 followDegrees = new Vector2(14f, 8f);
 
     [SerializeField, Min(0.1f)] private float followSharpness = 6f;
-
-    [Header("Turning to the door")]
-    [Tooltip("Degrees to the right with the head fully turned.")]
-    [SerializeField] private float turnDegrees = 107f;
-
-    [Tooltip("Pitch added when fully turned, to lift the eyes from the desk to the door.")]
-    [SerializeField] private float turnedPitch = -13f;
-
-    [Tooltip("Part of the screen width, at each side, that turns the head.")]
-    [SerializeField, Range(0.01f, 0.3f)] private float edgeWidth = 0.06f;
-
-    [SerializeField, Min(1f)] private float turnDegreesPerSecond = 90f;
 
     [Header("Breathing")]
     [SerializeField, Min(0f)] private float breathDegrees = 0.2f;
     [SerializeField, Min(0.5f)] private float breathSeconds = 4.5f;
 
     private Vector2 follow;
-    private float turn;
+    private Quaternion framedPose;
+    private bool hasFramedPose;
 
     private void Update()
     {
@@ -49,37 +36,14 @@ public class MenuHeadLook : CinemachineExtension
         if (!atHome && !moving)
         {
             follow = Vector2.zero;
-            turn = 0f;
             return;
         }
 
         // Unscaled: Settings pauses the game.
-        float delta = Time.unscaledDeltaTime;
-        bool hasPointer = TryReadPointer(out Vector2 pointer);
-
-        if (atHome && !moving)
-        {
-            float input = hasPointer ? TurnInput(pointer.x) : 0f;
-            if (Gamepad.current != null) input += Gamepad.current.rightStick.ReadValue().x;
-            turn = Mathf.Clamp(turn + Mathf.Clamp(input, -1f, 1f) * turnDegreesPerSecond * delta, 0f, turnDegrees);
-        }
-
-        Vector2 wanted = hasPointer
+        Vector2 wanted = TryReadPointer(out Vector2 pointer)
             ? Vector2.Scale(pointer * 2f - Vector2.one, followDegrees)
             : Vector2.zero;
-        follow = Vector2.Lerp(follow, wanted, 1f - Mathf.Exp(-followSharpness * delta));
-    }
-
-    /// <summary>
-    /// How hard the head turns with the pointer at <paramref name="x"/> (0 = left edge of the
-    /// screen, 1 = right edge): -1 full speed to the left, 1 full speed to the right.
-    /// </summary>
-    // TODO(design): this is the feel of looking around. Now: faster the closer to the edge.
-    private float TurnInput(float x)
-    {
-        if (x > 1f - edgeWidth) return Mathf.InverseLerp(1f - edgeWidth, 1f, x);
-        if (x < edgeWidth) return -Mathf.InverseLerp(edgeWidth, 0f, x);
-        return 0f;
+        follow = Vector2.Lerp(follow, wanted, 1f - Mathf.Exp(-followSharpness * Time.unscaledDeltaTime));
     }
 
     /// <summary>The pointer in screen fractions; false with no mouse or with it outside the game.</summary>
@@ -98,11 +62,17 @@ public class MenuHeadLook : CinemachineExtension
     {
         if (!Application.isPlaying || stage != CinemachineCore.Stage.Finalize) return;
 
-        float turned = turnDegrees > 0f ? turn / turnDegrees : 0f;
         float breath = Mathf.Sin(Time.unscaledTime * 2f * Mathf.PI / breathSeconds) * breathDegrees;
 
-        Vector3 euler = state.RawOrientation.eulerAngles;
-        float pitch = Mathf.DeltaAngle(0f, euler.x) - follow.y + turnedPitch * turned + breath;
-        state.RawOrientation = Quaternion.Euler(pitch, euler.y + follow.x + turn, 0f);
+        // From the framed pose, not from the state: a camera with no aim keeps last frame's
+        // orientation in its state, so adding to it would pile the offset up frame after frame.
+        if (!hasFramedPose)
+        {
+            framedPose = vcam.transform.rotation;
+            hasFramedPose = true;
+        }
+        Vector3 euler = framedPose.eulerAngles;
+        float pitch = Mathf.DeltaAngle(0f, euler.x) - follow.y + breath;
+        state.RawOrientation = Quaternion.Euler(pitch, euler.y + follow.x, 0f);
     }
 }

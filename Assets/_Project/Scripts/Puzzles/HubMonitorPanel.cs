@@ -21,6 +21,10 @@ public class HubMonitorPanel : MonoBehaviour
              "of this object; only used to blink while its checks run.")]
     [SerializeField] private StabilizationPanelInteractable stabilizationPanel;
 
+    [Tooltip("Power lines into the board, one per indicator and in the same order. An indicator with " +
+             "one turns green only when the energy arrives; empty = as soon as its sub-puzzle is solved.")]
+    [SerializeField] private HubEnergyFeed[] energyFeeds = new HubEnergyFeed[0];
+
     private Light[] lights = new Light[0];
     private Renderer[] renderers = new Renderer[0];
     private Color[] shown = new Color[0];
@@ -76,7 +80,8 @@ public class HubMonitorPanel : MonoBehaviour
 
         for (int i = 0; i < lights.Length && i < ids.Length; i++)
         {
-            bool resolved = IsCompleted(ids[i]);
+            HubEnergyFeed feed = i < energyFeeds.Length ? energyFeeds[i] : null;
+            bool resolved = feed != null ? feed.HasArrived : IsCompleted(ids[i]);
             Color target = stabilized ? puzzleData.StabilizedColor
                          : resolved ? puzzleData.ResolvedColor
                          : puzzleData.PendingColor;

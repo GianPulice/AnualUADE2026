@@ -11,7 +11,9 @@ public enum EMenuView
     NewGame,
     LoadGame,
     Settings,
-    Exit
+    Exit,
+    /// <summary>Into the Load Game monitor, when a saved run is loaded.</summary>
+    IntoSaved
 }
 
 /// <summary>

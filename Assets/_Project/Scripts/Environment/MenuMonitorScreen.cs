@@ -43,7 +43,8 @@ public class MenuMonitorScreen : MonoBehaviour
         }
         finally
         {
-            if (this != null) SetStatic(0f);
+            // Cancelled: whoever cancelled decides the static (it runs a frame later, after them).
+            if (this != null && !token.IsCancellationRequested) SetStatic(0f);
         }
     }
 

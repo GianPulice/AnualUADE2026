@@ -42,7 +42,7 @@ MonoBehaviour:
   leadInSeconds: 0.8
   boilerStartSoundId: 
   wrongSequenceSoundId: sfx_secuencia_incorrecta_panel_electrico
-  completedSoundId: sfx_subpuzzle_1_completo
+  completedSoundId:
   boilerPrompt: Activate the boiler
   boilerPlayingInfo: Listen...
   leverPrompt: Pull lever {0}
