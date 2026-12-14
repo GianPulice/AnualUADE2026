@@ -93,6 +93,9 @@ public class NemesisController : MonoBehaviour
     /// <summary>Latches the "nowhere safe to spawn" warning — see ReportNoSafeSpawnOnce.</summary>
     private bool hasReportedNoSafeSpawn;
 
+    /// <summary>See <see cref="PreferFarthestSpawnOnce"/>.</summary>
+    private bool preferFarthestSpawn;
+
     // Waypoint-selection buffers. Reused because this runs on every waypoint arrival and every
     // replan, and it is not worth allocating each time.
     private readonly List<int> candidateBuffer = new List<int>();
@@ -1082,18 +1085,24 @@ public class NemesisController : MonoBehaviour
         // the same way, and the safeguard when none of them takes it.
         while (chosen != null)
         {
-            if (WarpTo(chosen)) return chosen;
+            if (WarpTo(chosen))
+            {
+                preferFarthestSpawn = false;
+                return chosen;
+            }
 
             int index = hiddenSpawnCandidatesBuffer.IndexOf(chosen);
             if (index < 0) break;
             hiddenSpawnCandidatesBuffer.RemoveAt(index);
             hiddenSpawnDistancesBuffer.RemoveAt(index);
             chosen = hiddenSpawnCandidatesBuffer.Count > 0
-                ? PickWeightedSpawnPoint(hiddenSpawnCandidatesBuffer, hiddenSpawnDistancesBuffer)
+                ? PickSpawnCandidate(hiddenSpawnCandidatesBuffer, hiddenSpawnDistancesBuffer)
                 : null;
         }
 
-        return SpawnInPlace();
+        Transform inPlace = SpawnInPlace();
+        if (inPlace != null) preferFarthestSpawn = false;
+        return inPlace;
     }
 
     /// <summary>
@@ -1208,7 +1217,18 @@ public class NemesisController : MonoBehaviour
             return null;
         }
 
-        return PickWeightedSpawnPoint(hiddenSpawnCandidatesBuffer, hiddenSpawnDistancesBuffer);
+        return PickSpawnCandidate(hiddenSpawnCandidatesBuffer, hiddenSpawnDistancesBuffer);
+    }
+
+    /// <summary>The roll, or the farthest one after <see cref="PreferFarthestSpawnOnce"/>.</summary>
+    private Transform PickSpawnCandidate(List<Transform> candidates, List<float> distances)
+    {
+        if (!preferFarthestSpawn) return PickWeightedSpawnPoint(candidates, distances);
+
+        int farthest = 0;
+        for (int i = 1; i < distances.Count; i++)
+            if (distances[i] > distances[farthest]) farthest = i;
+        return candidates[farthest];
     }
 
     /// <summary>
@@ -1339,18 +1359,39 @@ public class NemesisController : MonoBehaviour
     }
 
     /// <summary>
-    /// Path distance to the player. An unreachable point returns the straight-line distance and
-    /// not infinity: since the FARTHEST one is what is being looked for, infinity would make it
-    /// the automatic favourite — which is precisely the broken point we do not want to pick.
+    /// How far the Nemesis has to walk from the point to get as close to the player as it can.
+    ///
+    /// With a complete path, its length. With a partial one — the player is somewhere it cannot
+    /// reach, like a puzzle room whose gate the NavMesh was baked shut over — the length of the
+    /// path to where it stops, which is the mouth of the player's pocket: the player has to come
+    /// out past that spot, and a Nemesis that starts eight metres from it is waiting at the only
+    /// way out (14/12/2026, Iñaki: it appeared outside the SP3 room's door, sixteen metres away in
+    /// a straight line, and camped there). It used to be the straight line to the player in that
+    /// case, which is never the danger when there is no way to the player at all.
+    ///
+    /// Infinity is never returned: the FARTHEST point is what is being looked for, and infinity
+    /// would make a broken one the automatic favourite. When the query cannot run at all (the
+    /// player off the NavMesh, mid-jump), the straight line.
     /// </summary>
     private static float DistanceToPlayer(Vector3 point, Transform player)
     {
         if (player == null) return 0f;
 
-        return NemesisNav.TryGetPathDistance(point, player.position, out float distance)
-            ? distance
+        return NemesisNav.TryGetRoute(point, player.position, out NemesisNav.NavRoute route)
+            ? route.PathDistance
             : Vector3.Distance(point, player.position);
     }
+
+    /// <summary>
+    /// The next spawn takes the farthest safe point instead of rolling among them, once (kept
+    /// until a spawn succeeds, through "nowhere safe yet" retries).
+    ///
+    /// For the zone wake: it happens the moment the player takes a puzzle's reward, at the back of
+    /// that puzzle's room, and the rooms are dead ends. The roll still lets a point that clears the
+    /// distance floor by a metre win one time in five, and from there its first patrol walks to
+    /// the room's door. Anywhere else the roll stays: it is what keeps the starts varied.
+    /// </summary>
+    public void PreferFarthestSpawnOnce() => preferFarthestSpawn = true;
 
     private bool IsHiddenFromPlayer(Vector3 point, Vector3 playerPosition)
     {

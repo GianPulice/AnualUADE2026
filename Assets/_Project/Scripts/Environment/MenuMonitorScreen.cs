@@ -14,6 +14,8 @@ public class MenuMonitorScreen : MonoBehaviour
     private static readonly int FeedTexId = Shader.PropertyToID("_FeedTex");
     private static readonly int StaticId = Shader.PropertyToID("_FeedStatic");
     private static readonly int PhaseId = Shader.PropertyToID("_FeedPhase");
+    private static readonly int FocusId = Shader.PropertyToID("_FeedFocus");
+    private static readonly int BackId = Shader.PropertyToID("_FeedBack");
 
     [Tooltip("Material slot of the screen. On TV_CCTV_01: 1.")]
     [SerializeField, Min(0)] private int screenMaterialIndex = 1;
@@ -59,11 +61,20 @@ public class MenuMonitorScreen : MonoBehaviour
     }
 
     /// <param name="amount">0 = clean picture, 1 = nothing but static.</param>
-    public void SetStatic(float amount)
+    public void SetStatic(float amount) => SetFloat(StaticId, amount);
+
+    /// <param name="amount">0 = at rest, 1 = pointed at: no grain, brighter, zoomed in.</param>
+    public void SetFocus(float amount) => SetFloat(FocusId, amount);
+
+    /// <param name="amount">0 = as it is, 1 = pushed back: darker and grainier. For the monitors that
+    /// are not options, so the ones that are stand out.</param>
+    public void SetPushedBack(float amount) => SetFloat(BackId, amount);
+
+    private void SetFloat(int id, float value)
     {
         Prepare();
         screenRenderer.GetPropertyBlock(block, screenMaterialIndex);
-        block.SetFloat(StaticId, amount);
+        block.SetFloat(id, value);
         screenRenderer.SetPropertyBlock(block, screenMaterialIndex);
     }
 

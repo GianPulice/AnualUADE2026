@@ -139,7 +139,7 @@ public class GizmoManager : MonoBehaviour
         {
             typeof(LightZone), typeof(FogBeacon), typeof(FogLightBypass),
             typeof(FogLightBypassPlayerFade), typeof(VisionRangeController),
-            typeof(BoxSymbolRevealLight),
+            typeof(BoxSymbolRevealLight), typeof(StormZone),
         });
 
         yield return (colliders, new[]

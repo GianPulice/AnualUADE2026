@@ -78,17 +78,16 @@ public class SO_NemesisGateEntranceConfig : ScriptableObject
     [Tooltip("Segundos entre el último golpe (la abolladura final) y que la hoja salga volando.")]
     [SerializeField, Min(0f)] private float knockOffDelay = 0.2f;
 
-    [Tooltip("La hoja contra el piso. Suena en el primer golpe fuerte de la caída horneada " +
-             "(SO_GateFallTrack, en GateKnockOff).")]
+    [Tooltip("La hoja que revienta: suena cuando sale en pedazos, junto con el polvo.")]
     [SerializeField] private AudioClip landClip;
     [SerializeField, Range(0f, 1f)] private float landVolume = 1f;
 
-    [Tooltip("Sacudón de la cámara (m) cuando cae, y cuánto dura (s).")]
+    [Tooltip("Sacudón de la cámara (m) cuando revienta, y cuánto dura (s).")]
     [SerializeField, Min(0f)] private float landShake = 0.12f;
     [SerializeField, Min(0.05f)] private float landShakeSeconds = 0.6f;
 
     [Header("El Nemesis")]
-    [Tooltip("Segundos desde que cae la hoja (y aparece él, entre el polvo) hasta que se le prenden " +
+    [Tooltip("Segundos desde que revienta la hoja (y aparece él, entre el polvo) hasta que se le prenden " +
              "los ojos.")]
     [SerializeField, Min(0f)] private float settleSeconds = 0.8f;
 

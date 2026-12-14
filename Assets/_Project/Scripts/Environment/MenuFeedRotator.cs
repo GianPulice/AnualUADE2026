@@ -25,6 +25,10 @@ public class MenuFeedRotator : MonoBehaviour
     [Tooltip("Optional. While it is on, the monitors it takes are left out.")]
     [SerializeField] private MenuConsoleScreen console;
 
+    [Tooltip("How far these monitors are pushed back (darker, grainier), so the ones that are menu " +
+             "options stand out. 0 = like the options.")]
+    [SerializeField, Range(0f, 1f)] private float pushedBack = 0.6f;
+
     // The screens that show places: the list above without the console's.
     private readonly List<MenuMonitorScreen> rotating = new List<MenuMonitorScreen>();
     private readonly Queue<int> waiting = new Queue<int>();
@@ -66,6 +70,7 @@ public class MenuFeedRotator : MonoBehaviour
             onScreen[i] = i % feeds.Feeds.Length;
             rotating[i].Show(feeds.Feeds[onScreen[i]].picture);
             rotating[i].SetStatic(0f);
+            rotating[i].SetPushedBack(pushedBack);
         }
 
         for (int i = rotating.Count; i < feeds.Feeds.Length; i++) waiting.Enqueue(i);

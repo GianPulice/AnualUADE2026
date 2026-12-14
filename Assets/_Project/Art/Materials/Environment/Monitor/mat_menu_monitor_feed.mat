@@ -30,7 +30,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _Brightness: 1.35
-    - _Colour: 0.08
+    - _Colour: 0
     - _Flicker: 0.07
     - _FlipX: 0
     - _FlipY: 0

@@ -17,6 +17,9 @@ public class MainMenuRoom
         this.slots = slots;
     }
 
+    /// <summary>True once the room scene is loaded; without it the menu works as a plain menu.</summary>
+    public bool IsLoaded => MenuCameraDirector.Current != null;
+
     /// <summary>True while the camera is travelling: nothing may start meanwhile.</summary>
     public bool IsMoving => MenuCameraDirector.Current != null && MenuCameraDirector.Current.IsMoving;
 

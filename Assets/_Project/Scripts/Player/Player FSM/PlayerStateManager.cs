@@ -44,6 +44,35 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     [SerializeField] private LayerMask standBlockMask;
 
     [SerializeField] private float groundAngleLimit;
+
+    [Tooltip("Seconds the player must have been held up by something the ground probe does not " +
+             "count as floor (a barrel's rim, a fallen beam, a prop the capsule hangs on by its " +
+             "side) before it counts as floor anyway, so the player can walk off it. Walkable " +
+             "ground under the feet counts at once; this delay only keeps a real fall or slide " +
+             "from being taken for standing. See IsSupportedBelow.")]
+    [SerializeField, Min(0.05f)] private float heldSupportSeconds = 0.3f;
+    private float heldSupportTimer;
+
+    [Tooltip("Tallest ledge the player walks straight up onto: a pallet lying on the floor, a sill, " +
+             "a low step. Without it anything taller than a few centimetres stops the player dead, " +
+             "because the rounded bottom meets its edge too steeply to count as floor. Only ground " +
+             "the probe sees (groundLeyerMask) with room for the whole capsule on top is climbed, so " +
+             "props and walls still block. Keep it under the capsule radius. 0 turns it off.")]
+    [SerializeField, Min(0f)] private float maxStepHeight = 0.25f;
+    private float stepTopY = float.NegativeInfinity;
+    private float stepStartTime;
+
+    [Tooltip("Seconds Moving keeps steering after the ground probe loses the floor, before it drops " +
+             "to Idle. The probe misreads single frames at the crest of a ramp or the lip of a step, " +
+             "and dropping to Idle costs the whole speed and a toggled sprint. A real fall lasts " +
+             "longer and still ends in Idle with the fall animation. 0 drops at once, as before.")]
+    [SerializeField, Min(0f)] private float airborneGraceSeconds = 0.1f;
+    private float airborneTimer;
+
+    /// <summary>The normal of the ramp the player is following, from the last CheckGround that
+    /// solved a slope term. ApplyMoveVelocity re-solves the term with it when it deflects.</summary>
+    private Vector3 slopeNormal = Vector3.up;
+
     private Vector3 inputDir = Vector3.zero;
     private Vector3 moveDir = Vector3.zero;
     private bool isGrounded = false;
@@ -55,6 +84,14 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     public Vector3 InputDir { get => inputDir; set => inputDir = value; }
     public Vector3 MoveDir { get => moveDir; set => moveDir = value; }
     public bool IsGrounded { get => isGrounded; set => isGrounded = value; }
+
+    /// <summary>
+    /// Off the ground for longer than <see cref="airborneGraceSeconds"/>: what makes Moving give up
+    /// and drop to Idle. IsGrounded alone flickers for a frame at the crest of a ramp or the lip of a
+    /// step, and that one frame used to cost the whole speed (Moving's ExitState zeroes it) and a
+    /// toggled sprint.
+    /// </summary>
+    public bool HasLostGround => !isGrounded && airborneTimer >= airborneGraceSeconds;
     public float CurrentVelocity { get => currentVelocity; set => currentVelocity = value; }
     public float SpeedMultiplier { get => speedMultiplier; set => speedMultiplier = value; }
     public Vector3 NextPosition { get => nextPosition; set => nextPosition = value; }
@@ -794,6 +831,7 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         if (ScreenManager.IsInputLocked || IsStandingUp || hidingTransition || inputFrozen) inputDir = Vector3.zero;
         else InputUpdate();
         CheckGround();
+        airborneTimer = isGrounded ? 0f : airborneTimer + Time.deltaTime;
         base.Update();
         UpdateLocomotionAnimSpeed();
         UpdateFalling();
@@ -1026,9 +1064,13 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             // Being carried is the third answer, and it outranks both probes: the cabin of a
             // moving platform is solid floor the player is demonstrably standing on, it is just
             // not on a layer either of them is allowed to see. See the carrier field.
-            isGrounded = IsCarriedByPlatform
-                      || Physics.CheckSphere(transform.position, capsuleColl.radius, groundLeyerMask,
-                                             QueryTriggerInteraction.Ignore);
+            bool onGroundLayer = IsCarriedByPlatform
+                              || Physics.CheckSphere(transform.position, capsuleColl.radius, groundLeyerMask,
+                                                     QueryTriggerInteraction.Ignore);
+            if (onGroundLayer) heldSupportTimer = 0f;
+            // Ground the probes cannot see at all: a prop or a wall top the player fell onto, more
+            // than a metre above any floor (the barrels under the Zona 1 plank walkway).
+            isGrounded = onGroundLayer || IsSupportedBelow();
             // The sphere sits at the feet, so when it touches the feet are on something.
             feetOnGround = isGrounded;
             rigBody.useGravity = true;
@@ -1043,7 +1085,10 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             // Aboard a cabin the probe can still find something too steep to stand on -- the shaft
             // wall sliding past, the lip of the landing below. The floor under the player's feet is
             // the cabin either way, so the verdict stays "grounded".
-            isGrounded = IsCarriedByPlatform;
+            // The ray only reports the face right under the centre. The capsule can be resting on
+            // walkable ground with that face beside it (the end face of a pallet ramp at its top), or
+            // sitting still on something round (a barrel's rim): see IsSupportedBelow.
+            isGrounded = IsCarriedByPlatform || IsSupportedBelow();
             // Landing on something too steep to stand on still ends a fall: the feet are on it.
             feetOnGround = isGrounded || !IsAboveGround(hitRay, groundAngle);
             rigBody.useGravity = true;
@@ -1052,6 +1097,7 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         }
 
         isGrounded = true;
+        heldSupportTimer = 0f;
         feetOnGround = !IsAboveGround(hitRay, groundAngle);
 
         // The probe reaches a metre below the feet, so "it found walkable ground" is not "the feet
@@ -1081,6 +1127,7 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         Vector3 normal = hitRay.normal;
         float rise = -(normal.x * inputDir.x + normal.z * inputDir.z) / Mathf.Max(normal.y, 0.1f);
         moveDir = new Vector3(inputDir.x, rise, inputDir.z);
+        slopeNormal = normal;
     }
 
     /// <summary>
@@ -1105,6 +1152,91 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         float restHeight = radius / Mathf.Max(Mathf.Cos(groundAngle * Mathf.Deg2Rad), 0.1f);
 
         return sphereCentreY - hit.point.y > restHeight + AirborneGap;
+    }
+
+    /// <summary>How far above the bottom hemisphere's centre the support cast starts, and how far
+    /// below that centre it reaches: a few centimetres under the feet.</summary>
+    private const float SupportCastLift = 0.1f;
+    private const float SupportCastReach = 0.1f;
+
+    /// <summary>The support cast is this much thinner than the capsule, so a wall the capsule is
+    /// brushing against (it touches the side, not the bottom) is never taken for a floor.</summary>
+    private const float SupportCastSkin = 0.02f;
+
+    /// <summary>Falling faster than this is falling, whatever the cast finds below.</summary>
+    private const float SupportMaxFallSpeed = 0.5f;
+
+    /// <summary>Moving slower than this, under gravity, counts as held up by something.</summary>
+    private const float SupportStillSpeed = 0.1f;
+
+    /// <summary>
+    /// True when something solid is holding the player up that the ground probe missed or read as
+    /// too steep: the fallback CheckGround uses before declaring the player airborne.
+    ///
+    /// The probe is one ray down the middle and trusts the normal of the first Default/Ground face
+    /// it meets. Two ways that was wrong, both measured with the real controller on the real level
+    /// (2026-12-10):
+    /// - At the top of the Zona 2 pallet ramps the ray lands on the pallet's 70 degree end face while
+    ///   the capsule is still on its top. One frame of "airborne" sent Moving to Idle, which zeroes
+    ///   CurrentVelocity and the horizontal speed: the player stopped dead mid-climb and had to
+    ///   accelerate again from nothing.
+    /// - Falling off the Zona 1 plank walkway onto the barrels or the fallen beam under it, the body
+    ///   came to rest on a rim the ray read at 45-64 degrees, on a prop too high for the ray to reach
+    ///   the floor, or hanging on the beam by the side of the capsule. Airborne forever: Moving
+    ///   refuses to move while airborne, so no key did anything — a soft lock. About 2 % of the
+    ///   simulated falls across both zones ended like that.
+    ///
+    /// Two answers, in order:
+    /// 1. Walkable ground right under the feet counts at once. A sphere a hair thinner than the
+    ///    capsule is swept a few centimetres down from its bottom hemisphere, against everything the
+    ///    capsule collides with (Props, Wall and the Ignore Raycast rails too, not only the ground
+    ///    mask).
+    /// 2. Anything else counts once the body has been held for <see cref="heldSupportSeconds"/>: the
+    ///    cast found something steep under it, or it has stopped moving. Gravity is on in both
+    ///    branches that call this, so a body that stays still is resting on something, whatever the
+    ///    probes make of it; a real fall or slide is not still and soon falls faster than
+    ///    <see cref="SupportMaxFallSpeed"/>. Once held it stays held until the body really falls, so
+    ///    walking along whatever holds it does not flicker back to "airborne" every step.
+    ///
+    /// Gravity stays on and movement stays flat while this is what holds the player up, so it never
+    /// lets anyone climb: it only gives back control on whatever they are already standing on.
+    /// </summary>
+    private bool IsSupportedBelow()
+    {
+        if (capsuleColl == null || rigBody == null || rigBody.isKinematic)
+        {
+            heldSupportTimer = 0f;
+            return false;
+        }
+
+        Vector3 velocity = rigBody.linearVelocity;
+        if (velocity.y < -SupportMaxFallSpeed)
+        {
+            heldSupportTimer = 0f;
+            return false;
+        }
+
+        float radius = capsuleColl.radius;
+        Vector3 centre = transform.TransformPoint(capsuleColl.center);
+        Vector3 bottomCentre = centre - Vector3.up * Mathf.Max(0f, capsuleColl.height * 0.5f - radius);
+        bool hitBelow = Physics.SphereCast(bottomCentre + Vector3.up * SupportCastLift,
+                                           Mathf.Max(0.01f, radius - SupportCastSkin), Vector3.down,
+                                           out RaycastHit hit, SupportCastLift + SupportCastReach,
+                                           groundLeyerMask.value | obstacleMask.value,
+                                           QueryTriggerInteraction.Ignore);
+
+        if (hitBelow && Vector3.Angle(hit.normal, Vector3.up) < groundAngleLimit)
+        {
+            heldSupportTimer = 0f;
+            return true;
+        }
+
+        if (heldSupportTimer < heldSupportSeconds)
+        {
+            bool held = hitBelow || velocity.sqrMagnitude < SupportStillSpeed * SupportStillSpeed;
+            heldSupportTimer = held ? heldSupportTimer + Time.deltaTime : 0f;
+        }
+        return heldSupportTimer >= heldSupportSeconds;
     }
 
     /// <summary>
@@ -1201,6 +1333,8 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
         float horizontalSpeed = horizontal.magnitude;
         if (horizontalSpeed < 0.01f || obstacleMask.value == 0)
         {
+            // Stopping ends a step climb: nobody keeps rising onto a pallet they stopped walking at.
+            stepTopY = float.NegativeInfinity;
             rigBody.linearVelocity = new Vector3(desired.x, MoveVerticalSpeed(desired.y), desired.z);
             return;
         }
@@ -1229,8 +1363,11 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             if (slideSpeed < 0.01f) break;
 
             if (!TryGetObstacleNormal(bottom, top, radius, slide / slideSpeed, probeDistance,
-                                      out Vector3 normal))
+                                      out Vector3 normal, out RaycastHit obstacle))
                 break;
+
+            // A low ledge with floor on top is walked up onto, not slid along. See TryStepUp.
+            if (TryStepUp(obstacle, slide / slideSpeed)) break;
 
             slide = Vector3.ProjectOnPlane(slide, normal);
 
@@ -1245,7 +1382,101 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             if (Vector3.Dot(slide, firstNormal) < -0.001f) slide = Vector3.zero;
         }
 
-        rigBody.linearVelocity = new Vector3(slide.x, MoveVerticalSpeed(desired.y), slide.z);
+        // On a ramp the slope term was solved for the input direction. Deflected, the body moves
+        // along the slide instead, and keeping the old term made it climb faster than the ramp
+        // rises: it peeled off the surface, read as airborne at the crest and was launched over it.
+        // Solved again for the slide, it stays on the ramp.
+        float desiredY = desired.y;
+        if (!rigBody.useGravity && !IsCarriedByPlatform && desiredY != 0f &&
+            (slide - horizontal).sqrMagnitude > 0.0001f)
+        {
+            desiredY = -(slopeNormal.x * slide.x + slopeNormal.z * slide.z) / Mathf.Max(slopeNormal.y, 0.1f);
+        }
+
+        float verticalSpeed = MoveVerticalSpeed(desiredY);
+        if (IsClimbingStep)
+        {
+            // As fast as the walk (a 45 degree climb), but never more than what is left to the top
+            // in one physics step, so the feet land on it instead of hopping past.
+            float toTop = (stepTopY - FeetY) / Mathf.Max(Time.fixedDeltaTime, 0.001f);
+            float climb = Mathf.Min(Mathf.Max(horizontalSpeed, StepMinClimbSpeed), toTop);
+            verticalSpeed = Mathf.Max(verticalSpeed, climb);
+        }
+
+        rigBody.linearVelocity = new Vector3(slide.x, verticalSpeed, slide.z);
+    }
+
+    /// <summary>How far past the edge the step's top is looked for, and how far the capsule is
+    /// checked for room up there.</summary>
+    private const float StepInset = 0.1f;
+
+    /// <summary>Lower than this is not a step: the capsule's rounded bottom rolls over it alone.</summary>
+    private const float StepMinHeight = 0.02f;
+
+    /// <summary>The climb aims this far above the step's top, so the feet clear its edge.</summary>
+    private const float StepClearance = 0.02f;
+
+    /// <summary>Slowest the body rises while climbing a step, for crouched or slow walking.</summary>
+    private const float StepMinClimbSpeed = 1.5f;
+
+    /// <summary>A climb that has not reached the top in this long is abandoned.</summary>
+    private const float StepMaxClimbSeconds = 0.5f;
+
+    private float FeetY => transform.TransformPoint(capsuleColl.center).y - capsuleColl.height * 0.5f;
+
+    /// <summary>Rising onto a step TryStepUp accepted, and not there yet.</summary>
+    private bool IsClimbingStep =>
+        FeetY < stepTopY && Time.time - stepStartTime < StepMaxClimbSeconds;
+
+    /// <summary>
+    /// True when what the obstacle cast hit is a ledge the player can walk up onto, and starts the
+    /// climb: ApplyMoveVelocity then keeps the speed instead of deflecting it, and lifts the body
+    /// until the feet clear the top.
+    ///
+    /// This is a Rigidbody, not a CharacterController, so there is no step offset. The cast meets
+    /// the top edge of anything a few centimetres tall at 60 degrees or more, steeper than
+    /// groundAngleLimit, so it deflected like a wall: head-on the player ran on the spot against a
+    /// pallet 18 cm high (the two by the Zona 2 exit, measured 2026-12-10: 180 approaches out of
+    /// 180 never got on), and at an angle it slid along its edge losing speed.
+    ///
+    /// A ledge counts when all of these hold:
+    /// - the player is on level ground (gravity on) and not falling. From a ramp the body is
+    ///   already rising, and a step from there lands on whatever runs beside the ramp: the
+    ///   dumpster rim next to the DISTRIBUIDOR_N pallet ramps;
+    /// - the edge is at most <see cref="maxStepHeight"/> above the feet. A wall is met at the cast's
+    ///   own centre height, above that, so walls never count;
+    /// - just past the edge there is walkable ground (groundLeyerMask), at most maxStepHeight up.
+    ///   That mask includes Default, where most props are, so what stops a crate or a cabinet
+    ///   being climbed is its height, not its layer;
+    /// - the capsule fits standing up there.
+    /// </summary>
+    private bool TryStepUp(RaycastHit obstacle, Vector3 direction)
+    {
+        if (maxStepHeight <= 0f || !isGrounded || !rigBody.useGravity
+            || rigBody.linearVelocity.y < -SupportMaxFallSpeed) return false;
+
+        float feetY = FeetY;
+        if (obstacle.point.y - feetY > maxStepHeight) return false;
+
+        Vector3 from = obstacle.point + direction * StepInset;
+        from.y = feetY + maxStepHeight + SupportCastLift;
+        if (!Physics.Raycast(from, Vector3.down, out RaycastHit topHit, maxStepHeight + SupportCastLift,
+                             groundLeyerMask, QueryTriggerInteraction.Ignore))
+            return false;
+        if (Vector3.Angle(topHit.normal, Vector3.up) >= groundAngleLimit) return false;
+
+        float height = topHit.point.y - feetY;
+        if (height < StepMinHeight || height > maxStepHeight) return false;
+
+        GetCapsuleProbe(out Vector3 bottom, out Vector3 top, out float radius);
+        Vector3 lift = Vector3.up * (height + StepClearance) + direction * StepInset;
+        if (Physics.CheckCapsule(bottom + lift, top + lift, radius, groundLeyerMask | obstacleMask,
+                                 QueryTriggerInteraction.Ignore))
+            return false;
+
+        if (!IsClimbingStep) stepStartTime = Time.time;
+        stepTopY = topHit.point.y + StepClearance;
+        return true;
     }
 
     /// <summary>How many surfaces one step may slide off. Two covers a corner; a third wall in the
@@ -1263,11 +1494,11 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     /// player stood at the foot of every stair ramp unable to climb it.
     /// </summary>
     private bool TryGetObstacleNormal(Vector3 bottom, Vector3 top, float radius, Vector3 direction,
-                                      float distance, out Vector3 normal)
+                                      float distance, out Vector3 normal, out RaycastHit hit)
     {
         normal = Vector3.zero;
 
-        if (!Physics.CapsuleCast(bottom, top, radius, direction, out RaycastHit hit, distance,
+        if (!Physics.CapsuleCast(bottom, top, radius, direction, out hit, distance,
                                  obstacleMask, QueryTriggerInteraction.Ignore))
             return false;
 

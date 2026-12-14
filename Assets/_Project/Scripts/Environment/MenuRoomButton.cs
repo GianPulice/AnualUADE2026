@@ -14,16 +14,20 @@ public enum EMenuOption
 }
 
 /// <summary>
-/// A thing of the menu room that works as a menu button. Pointing at it shows its name and lights
-/// it; clicking raises <see cref="Pressed"/>, and the menu does the rest. It answers only while the
-/// camera rests at the starting view. Needs a collider on it or below it, and a PhysicsRaycaster
-/// on the camera.
+/// A thing of the menu room that works as a menu button. Pointing at it lights it — and, on a
+/// monitor, clears the picture up and zooms in a little; clicking raises <see cref="Pressed"/>, and
+/// the menu does the rest. It answers only while the camera rests at the starting view. Needs a
+/// collider on it or below it, and a PhysicsRaycaster on the camera.
+///
+/// Its name is written by a <see cref="MenuMonitorCaption"/>, always on screen; <see cref="label"/>
+/// is the old name in the world, shown only while pointed at (the exit door keeps it).
 /// </summary>
 [DisallowMultipleComponent]
 public class MenuRoomButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
 {
     private const float UnavailableAlpha = 0.3f;
     private const float GlowPerSecond = 6f;
+    private const float FocusSeconds = 0.2f;
 
     public static event Action<EMenuOption> Pressed;
 
@@ -39,8 +43,13 @@ public class MenuRoomButton : MonoBehaviour, IPointerEnterHandler, IPointerExitH
 
     [SerializeField, Min(0f)] private float glowIntensity = 0.6f;
 
+    [Tooltip("Optional. The monitor this button is: pointed at, its picture clears up, brightens and " +
+             "zooms in. Not while the option is unavailable.")]
+    [SerializeField] private MenuMonitorScreen screen;
+
     private float restIntensity;
     private bool pointed;
+    private float focus;
 
     /// <summary>An unavailable option still shows its name, dimmed, and does nothing.</summary>
     public static void SetAvailable(EMenuOption option, bool available)
@@ -58,7 +67,13 @@ public class MenuRoomButton : MonoBehaviour, IPointerEnterHandler, IPointerExitH
         }
     }
 
-    private bool Available => !Unavailable.Contains(option);
+    public EMenuOption Option => option;
+
+    /// <summary>False while the option does nothing (Load Game with no saves).</summary>
+    public bool Available => !Unavailable.Contains(option);
+
+    /// <summary>Pointed at while the menu takes clicks: the moment it reacts.</summary>
+    public bool Highlighted => pointed && AtStartingView;
 
     private void Awake()
     {
@@ -66,11 +81,27 @@ public class MenuRoomButton : MonoBehaviour, IPointerEnterHandler, IPointerExitH
         if (label != null) label.gameObject.SetActive(false);
     }
 
-    private void OnDisable() => pointed = false;
+    private void OnDisable()
+    {
+        pointed = false;
+        focus = 0f;
+        if (screen != null) screen.SetFocus(0f);
+    }
 
     private void Update()
     {
-        bool shown = pointed && AtStartingView;
+        bool shown = Highlighted;
+
+        if (screen != null)
+        {
+            float target = shown && Available ? 1f : 0f;
+            if (!Mathf.Approximately(focus, target))
+            {
+                focus = Mathf.MoveTowards(focus, target, Time.unscaledDeltaTime / FocusSeconds);
+                // Eased: the zoom settles instead of stopping dead.
+                screen.SetFocus(Mathf.SmoothStep(0f, 1f, focus));
+            }
+        }
 
         if (label != null)
         {

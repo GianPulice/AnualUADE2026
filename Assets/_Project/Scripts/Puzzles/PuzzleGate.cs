@@ -1,6 +1,7 @@
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.AI;
 
 /// <summary>
 /// Portón que se abre — sube el hijo "Door" y a la vez lleva su escala Z a openScaleZ — cuando un puzzle dado se marca como
@@ -34,6 +35,15 @@ public class PuzzleGate : MonoBehaviour
              "si se cambia, hay que cambiar el sonido.")]
     [SerializeField, Min(0.01f)] private float openDuration = 7f;
 
+    [Header("Nemesis")]
+    [Tooltip("Corta el NavMesh mientras el portón está cerrado, y se apaga cuando termina de abrir: " +
+             "así el Nemesis pasa con el portón abierto y no con el portón cerrado.\n\n" +
+             "Para que sirva, la hoja (el hijo \"Door\") lleva un NavMeshModifier con Ignore From " +
+             "Build: si no, el NavMesh se hornea con el portón cerrado y el hueco no existe nunca, " +
+             "abierto o no (14/12/2026: el Nemesis quedó trabado en la AccessDoor del SP3). Cambiarlo " +
+             "pide rehornear.\n\nVacío = el Nemesis no se entera del portón.")]
+    [SerializeField] private NavMeshObstacle closedNavBlock;
+
     // Id del SO_SoundData registrado en el AudioManager (mismo nombre del asset). Si se renombra
     // el asset hay que actualizar esta constante — un typo compila igual y el AudioManager loguea
     // "no hay sonido con id X" sin reproducir nada.
@@ -65,7 +75,14 @@ public class PuzzleGate : MonoBehaviour
         {
             door.localPosition = OpenPosition();
             door.localScale = OpenScale();
+            SetNavBlocked(false);
         }
+    }
+
+    /// <summary>The Nemesis's way through: shut while the leaf is down or moving, open once it is up.</summary>
+    private void SetNavBlocked(bool blocked)
+    {
+        if (closedNavBlock != null) closedNavBlock.enabled = blocked;
     }
 
     private void OnEnable()
@@ -142,6 +159,7 @@ public class PuzzleGate : MonoBehaviour
 
         door.localPosition = toPosition;
         door.localScale = toScale;
+        SetNavBlocked(false);
     }
 
     /// <summary>
@@ -151,6 +169,7 @@ public class PuzzleGate : MonoBehaviour
     public void CloseImmediate()
     {
         CancelMotion();
+        SetNavBlocked(true);
         if (door == null) return;
 
         door.localPosition = closedLocalPosition;
@@ -166,6 +185,7 @@ public class PuzzleGate : MonoBehaviour
     public async UniTask SlamShutAsync(float seconds, CancellationToken token)
     {
         CancelMotion();
+        SetNavBlocked(true);
         if (door == null) return;
 
         // Kept as the gate's motion, so a late Open (the escape's own schedule) finds it taken.

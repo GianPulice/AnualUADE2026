@@ -723,6 +723,7 @@ MonoBehaviour:
   exitBtn: {fileID: 744415459685470792}
   loadGameCanvasGroup: {fileID: 0}
   menuGroup: {fileID: 3296462528133712112}
+  buttonColumn: {fileID: 9077108652727265524}
 --- !u!114 &2502783866192586337
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -787,7 +788,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &6489845854845101321
 RectTransform:
   m_ObjectHideFlags: 0

@@ -6,8 +6,8 @@ using UnityEngine.AI;
 
 /// <summary>
 /// The Nemesis's entrance in Zona 2, seen on a security camera: something beats on the shut gate of
-/// the arrival vestibule from the far side, the leaf dents at every blow, the last one sends it
-/// flying, and out of the dust the Nemesis's eyes light up and it walks out into the level. Then
+/// the arrival vestibule from the far side, the leaf dents at every blow, the last one bursts it
+/// into pieces, and out of the dust the Nemesis's eyes light up and it walks out into the level. Then
 /// the player gets control back and the Nemesis patrols. It is the conductor and nothing else: it
 /// decides WHEN each piece moves (<see cref="GateKnockOff"/> the leaf, <see cref="MeshDent"/> the
 /// dents, <see cref="NemesisCinematicActor"/> the Nemesis, <see cref="EscapeShotCamera"/> the shot,
@@ -26,8 +26,8 @@ using UnityEngine.AI;
 ///
 /// The Nemesis is not in the shot while the blows land: behind the gate there is no floor and no
 /// NavMesh to put it on, and the shot could not see it there anyway. It is put in the opening on the
-/// frame the leaf hits the floor, under the dust — never earlier, or the falling leaf sweeps through
-/// it — and walks out over the leaf and past the camera, without stopping.
+/// frame the leaf bursts, under the dust — never earlier, or the leaf would stand in it — and walks
+/// out over the scraps and past the camera, without stopping.
 ///
 /// SETUP: everything hangs off the "Entrada Porton" object under "Nemesis Zona 2" in Zona 1's scene.
 /// </summary>
@@ -91,6 +91,8 @@ public class NemesisGateEntrance : MonoBehaviour
     private int blowsLanded;
     private bool lightOnNemesis;
     private NavMeshAgent offMeshAgent;
+    private NemesisArmWallGuard armGuard;
+    private bool armGuardWasEnabled;
 
     /// <summary>The cinematic is on screen.</summary>
     public bool IsPlaying => screen.IsPlaying;
@@ -120,6 +122,26 @@ public class NemesisGateEntrance : MonoBehaviour
         runCts = CancellationTokenSource.CreateLinkedTokenSource(this.GetCancellationTokenOnDestroy());
         RunAsync(runCts.Token).Forget();
         return true;
+    }
+
+    // At load, behind the loading screen. Left for the cinematic, the leaf's subdivision for the
+    // dents (~25 ms) and the cut of the burst (~9 ms, 23 the first time) dropped frames in the shot
+    // (measured 14/12 in the editor, Iñaki: "hubo un bajón de fps cuando rompió la pared").
+    private void Start()
+    {
+        if (config == null || gate == null) return;
+        if (dent != null) dent.Prepare();
+        gate.PrepareBurst(ImpactPoint());
+
+        // Both clips come in with Preload Audio Data off and Decompress On Load: left alone, each
+        // loads and decodes on the frame it first plays, and the land clip plays on the burst's.
+        Preload(config.BlowClip);
+        Preload(config.LandClip);
+    }
+
+    private static void Preload(AudioClip clip)
+    {
+        if (clip != null && clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
     }
 
     private void Update()
@@ -153,7 +175,7 @@ public class NemesisGateEntrance : MonoBehaviour
         runCts = null;
 
         // No waiting here: the object is going away. Whatever the shot held is given back now.
-        EndStepOverLeaf();
+        GiveArmsBack();
         CinematicState.SetHudHidden(false);
         PopShotFog();
         screen.End(null);
@@ -173,6 +195,7 @@ public class NemesisGateEntrance : MonoBehaviour
                 PushShotFog();
                 SetNemesisLight(true);
                 if (dent != null) dent.Prepare();
+                gate.PrepareBurst(ImpactPoint());
                 await PlayBeatsAsync(token);
             }
             else
@@ -204,12 +227,12 @@ public class NemesisGateEntrance : MonoBehaviour
     private async UniTask PlayBeatsAsync(CancellationToken token)
     {
         // Already behind the gate, in the dark, where the escape left it: the leaf hides it until
-        // it falls.
+        // it bursts.
         if (nemesisInside != null) TakeNemesisInside();
 
         await Wait(config.HoldBefore, token);
 
-        // The blows. The last one dents, and then knocks the leaf over.
+        // The blows. The last one dents, and then bursts the leaf.
         SO_NemesisGateEntranceConfig.Blow[] blows = config.Blows;
         for (int i = 0; i < blows.Length; i++)
         {
@@ -224,13 +247,12 @@ public class NemesisGateEntrance : MonoBehaviour
         await Wait(config.KnockOffDelay, token);
         if (skipRequested) return;
 
-        // The fall is not cut by a skip halfway: Finish lands the leaf where it was going.
-        await gate.KnockOffAsync(token);
+        // The leaf bursts into pieces that fly out at the camera; the dust goes up with them.
+        gate.KnockOff(ImpactPoint());
         Land();
 
         // With no corridor behind the gate, it appears in the opening only now, under the dust: put
-        // there any earlier, the falling leaf sweeps through it (every point in front of the gate
-        // is in its way down).
+        // there any earlier, the leaf would stand in it.
         if (!actor.HasControl) TakeNemesis();
 
         // The light leaves the gate for the Nemesis: it is seen standing there.
@@ -255,11 +277,9 @@ public class NemesisGateEntrance : MonoBehaviour
         float walked = 0f;
         while (actor.IsMoving && walked < config.WalkMaxSeconds && !skipRequested && !HasPassedCamera())
         {
-            TickStepOverLeaf();
             await UniTask.Yield(PlayerLoopTiming.Update, token);
             walked += Time.deltaTime;
         }
-        EndStepOverLeaf();
         if (skipRequested) return;
 
         await Wait(config.HoldEnd, token);
@@ -279,12 +299,12 @@ public class NemesisGateEntrance : MonoBehaviour
     /// </summary>
     private void Finish()
     {
+        // A skip before the last blow still bursts the leaf: its pieces finish falling off screen.
         DentRemaining();
-        gate.SnapKnockedOff();
+        gate.KnockOff(ImpactPoint());
 
         bool offMesh = offMeshAgent != null;
         BackOnNavMesh(nemesisOpening);
-        EndStepOverLeaf();
 
         bool hadNemesis = actor.HasControl;
         if (!hadNemesis) hadNemesis = TakeNemesis();
@@ -295,6 +315,7 @@ public class NemesisGateEntrance : MonoBehaviour
             actor.SetEyesFlare(0f, config.EyesFlarePower, config.EyesFlareCoreRadius,
                                config.EyesFlareHaloIntensity, config.EyesFlareHaloRadius);
             actor.SetEyesVisible(true);
+            GiveArmsBack();
             actor.Release();
         }
 
@@ -337,6 +358,7 @@ public class NemesisGateEntrance : MonoBehaviour
             if (other != actor && other.HasControl) other.Release();
 
         if (!actor.TryTakeControl()) return false;
+        HoldArms();
 
         actor.WarpTo(nemesisOpening);
         actor.SetEyesVisible(false);
@@ -354,6 +376,7 @@ public class NemesisGateEntrance : MonoBehaviour
             if (other != actor && other.HasControl) other.Release();
 
         if (!actor.TryTakeControl() || actor.Body == null) return;
+        HoldArms();
 
         NemesisStateManager nemesis = actor.Body.GetComponent<NemesisStateManager>();
         offMeshAgent = nemesis != null ? nemesis.NavAgent : null;
@@ -361,6 +384,34 @@ public class NemesisGateEntrance : MonoBehaviour
 
         actor.Body.SetPositionAndRotation(nemesisInside.position, Quaternion.Euler(0f, nemesisInside.eulerAngles.y, 0f));
         actor.SetEyesVisible(false);
+    }
+
+    /// <summary>
+    /// Switches the arm wall guard off while this cinematic has the Nemesis (14/12/2026, Iñaki: "la
+    /// mano tiene como un twitch en mitad de la cinemática"). The guard folds an arm down in an eighth
+    /// of a second the moment it reaches past something upright — the gate's frame and the opening's
+    /// sides as it walks out, the leaf right in front of it during the blows — and lets it back up
+    /// once it is clear: in a fixed shot that reads as the hand twitching. Off, the arms play the clip
+    /// as authored. Switched off, not suppressed: <see cref="NemesisPeekRig"/>, once added, lifts the
+    /// guard's suppression on every frame it is not peeking. Its OnDisable hands the arms back to the
+    /// Animator, and it happens behind the shut leaf.
+    /// </summary>
+    private void HoldArms()
+    {
+        if (armGuard != null || actor.Body == null) return;
+
+        armGuard = actor.Body.GetComponentInChildren<NemesisArmWallGuard>();
+        if (armGuard == null) return;
+
+        armGuardWasEnabled = armGuard.enabled;
+        armGuard.enabled = false;
+    }
+
+    /// <summary>The guard as it was before <see cref="HoldArms"/>, when the Nemesis is given back.</summary>
+    private void GiveArmsBack()
+    {
+        if (armGuard != null) armGuard.enabled = armGuardWasEnabled;
+        armGuard = null;
     }
 
     /// <summary>
@@ -387,42 +438,13 @@ public class NemesisGateEntrance : MonoBehaviour
             covered = Mathf.Min(length, covered + insideWalkSpeed * Time.deltaTime);
             float t = length > 0f ? covered / length : 1f;
 
-            // On the floor, raised by the fallen leaf where it steps onto it.
             Vector3 next = Vector3.Lerp(start, goal, t);
-            next.y = Mathf.Lerp(start.y, goal.y, t) + gate.StepHeightAt(next);
             body.SetPositionAndRotation(next, Quaternion.Slerp(body.rotation, Quaternion.LookRotation(flat),
                                                                1f - Mathf.Exp(-Time.deltaTime / 0.15f)));
             await UniTask.Yield(PlayerLoopTiming.Update, token);
         }
 
         BackOnNavMesh(target);
-    }
-
-    // The agent's own height over the NavMesh, raised while the Nemesis walks over the fallen leaf
-    // (the NavMesh does not know about the leaf: without this its feet sink into the sheet).
-    private NavMeshAgent steppingAgent;
-    private float steppingBaseOffset;
-
-    private void TickStepOverLeaf()
-    {
-        if (actor.Body == null) return;
-
-        if (steppingAgent == null)
-        {
-            NemesisStateManager nemesis = actor.Body.GetComponent<NemesisStateManager>();
-            steppingAgent = nemesis != null ? nemesis.NavAgent : null;
-            if (steppingAgent == null) return;
-            steppingBaseOffset = steppingAgent.baseOffset;
-        }
-
-        float target = steppingBaseOffset + gate.StepHeightAt(actor.Body.position);
-        steppingAgent.baseOffset = Mathf.Lerp(steppingAgent.baseOffset, target, 1f - Mathf.Exp(-Time.deltaTime / 0.08f));
-    }
-
-    private void EndStepOverLeaf()
-    {
-        if (steppingAgent != null) steppingAgent.baseOffset = steppingBaseOffset;
-        steppingAgent = null;
     }
 
     /// <summary>Switches the agent back on at <paramref name="at"/> (on the NavMesh) if this cinematic
@@ -435,11 +457,6 @@ public class NemesisGateEntrance : MonoBehaviour
         offMeshAgent.enabled = true;
         offMeshAgent = null;
         if (at != null) actor.WarpTo(at.position, at.eulerAngles.y);
-
-        // Already standing on the leaf when it lands back on the NavMesh: no drop into the sheet.
-        TickStepOverLeaf();
-        if (steppingAgent != null && actor.Body != null)
-            steppingAgent.baseOffset = steppingBaseOffset + gate.StepHeightAt(actor.Body.position);
     }
 
     /// <summary>The flare of the escape's eyes shot: up, held, back down to the eyes as authored.</summary>
@@ -479,7 +496,7 @@ public class NemesisGateEntrance : MonoBehaviour
     /// <summary>
     /// A skip still leaves the dents the blows that had not landed yet would have made, all at once.
     /// Called while the leaf still stands in its frame: the hit points are fixed in the scene, on the
-    /// standing leaf, and mean nothing once it has moved. Every blow lands before the leaf flies, so
+    /// standing leaf, and mean nothing once it has moved. Every blow lands before the leaf bursts, so
     /// a skip after that has nothing left to do here.
     /// </summary>
     private void DentRemaining()
@@ -498,7 +515,14 @@ public class NemesisGateEntrance : MonoBehaviour
     private Transform HitPoint(int index)
     {
         if (hitPoints == null || hitPoints.Length == 0) return null;
-        return hitPoints[Mathf.Min(index, hitPoints.Length - 1)];
+        return hitPoints[Mathf.Clamp(index, 0, hitPoints.Length - 1)];
+    }
+
+    /// <summary>Where the last blow lands: the pieces fly out from there.</summary>
+    private Vector3 ImpactPoint()
+    {
+        Transform point = HitPoint(config.Blows.Length - 1);
+        return point != null ? point.position : gate.transform.position;
     }
 
     private void PlayDust()

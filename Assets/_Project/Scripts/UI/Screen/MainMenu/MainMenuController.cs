@@ -1,5 +1,6 @@
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenModel>
@@ -72,6 +73,7 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         room = new MainMenuRoom(view, _saveSlotsController);
         room.ShowMenu();
         room.ShowWherePlayerIs();
+        view.SetButtonsShown(!room.IsLoaded);
 
         // With no saved games there is nothing to load: the button starts disabled.
         RefreshLoadGameButton();
@@ -100,7 +102,27 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
     }
 
     // Again once the menu is up, in case the room scene finished loading after the first call.
-    protected override void OnAfterOpen() => room.ShowWherePlayerIs();
+    protected override void OnAfterOpen()
+    {
+        room.ShowWherePlayerIs();
+        view.SetButtonsShown(!room.IsLoaded);
+    }
+
+    // ESC quits, as the Exit button does: with the room loaded there is no button column, and the
+    // door is behind the player. The keyboard key and not the UI/Exit action: that one is also the
+    // gamepad's Start and B, and neither should quit the game.
+    private void Update()
+    {
+        if (room == null || enteringGameplay || Keyboard.current == null) return;
+        if (!Keyboard.current.escapeKey.wasPressedThisFrame) return;
+
+        // The same ESC closes Settings and the save slots: a press spent there does not quit.
+        if (UIStateManager.Exists &&
+            (UIStateManager.Instance.IsAnyModalOpen || UIStateManager.Instance.ClosedByKeyThisFrame)) return;
+        if (ScreenManager.IsInputLocked) return;
+
+        HandleExit();
+    }
 
     protected override void OnBeforeClose()
     {

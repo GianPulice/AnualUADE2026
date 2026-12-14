@@ -232,7 +232,7 @@ public class EscapeAlarmLights : MonoBehaviour
     {
         IsRunning = false;
 
-        if (fog != null) fog.SetVisionScale(1f);
+        if (fog != null) fog.ClearVisionScale(this);
         fog = null;
 
         for (int i = 0; i < states.Length; i++)
@@ -337,7 +337,7 @@ public class EscapeAlarmLights : MonoBehaviour
 
         float amount = config.AlarmFogPulse;
         bool pulsing = amount > 0f && !CinematicState.IsPlaying;
-        fog.SetVisionScale(pulsing ? 1f + amount * FlashEnvelope() : 1f);
+        fog.SetVisionScale(this, pulsing ? 1f + amount * FlashEnvelope() : 1f);
     }
 
     private void Apply()

@@ -160,6 +160,11 @@ public class NemesisZoneWake : MonoBehaviour
         // what moves it from wherever it stands (Zona 1's gate, the arrival vestibule) to one of the
         // spawn points here.
         nemesis.Sleep();
+
+        // The farthest safe point, not the roll (14/12/2026, Iñaki): this runs right after the
+        // player takes a reward, at the back of a puzzle room with one way out, and a near point
+        // puts it at that door.
+        if (nemesis.NemesisController != null) nemesis.NemesisController.PreferFarthestSpawnOnce();
         nemesis.Activate();
 
         Debug.Log($"[{nameof(NemesisZoneWake)}] '{name}': the Nemesis wakes here " +

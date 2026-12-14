@@ -989,9 +989,9 @@ On the playday nobody noticed the Nemesis had come out: it woke in silence, out 
 calderas, Placa de relés, Bomba centrífuga — `NemesisZoneWake.wakeItems`, on
 `InventoryEvents.OnItemAdded`) a ~10 s cinematic plays on a security camera (`Cam_5_Porton`, the
 escape's `SecurityCameraFeed` look, "CAM 05 // ACCESS"): three blows on `Porton Zona 2` from behind,
-each denting the leaf more; the last knocks it flat onto the floor (a baked physics fall), with
-dust; the Nemesis is seen standing in the stretch of Zona 1's corridor behind it, where the
-escape left it; its eyes light up and it walks out over the fallen leaf and past the camera. Then the
+each denting the leaf more; the last bursts it into pieces of torn sheet that fly into the vestibule,
+with dust; the Nemesis is seen standing in the stretch of Zona 1's corridor behind it, where the
+escape left it; its eyes light up and it walks out over the scraps and past the camera. Then the
 player gets control back and `NemesisZoneWake` moves the Nemesis, unseen, to the safest Zona 2 spawn
 point (the vestibule's NavMesh stops halfway down its stairs, ~(197, −12.4, 26), and does not reach
 the zone's floors: left there it would patrol nothing). `wakePuzzleIds` is now only the load
@@ -1000,25 +1000,41 @@ catch-up. Skippable with F (the end state at once); with no free screen within 1
 Everything hangs off `---- GAMEPLAY ---- / Nemesis Zona 2 / Entrada Porton`, tuned in
 `ScriptableObjects/Nemesis/SO_NemesisGateEntranceConfig` (blows, timings, clips, flare) and
 `SO_VisionFog_NemesisGateShot` (the shot's fog). Single-purpose pieces:
-- **`GateKnockOff`** (`Scripts/Puzzles/`) moves the leaf: `Shudder` per blow, `KnockOffAsync` (plays
-  the baked fall; completes on its first hard hit, for the dust/sound/shake), `StepHeightAt` (a ray
-  down through the leaf's undented box as it lies now, for whatever walks on it). Turns on
-  `Bloqueador Abertura`: there is no level behind the gate for the player.
-- **The fall is Unity physics, baked once in the editor** (26/11/2026): button "Hornear caída con
-  física" on `GateKnockOff`'s inspector (`Editor/GateFallBaker`), recorded into
-  `ScriptableObjects/Nemesis/SO_GateFallTrack_PortonZona2` (world poses at 60/s; physics at 4 steps a
-  sample) and played back the same every time — nothing has a rigidbody in play. A preview scene
-  has no physics of its own in edit mode, so the bake steps **the open scene's** physics (Script
-  mode for the duration): every loose rigidbody made kinematic, the gate frame's and the blocker's
-  colliders off, the leaf a temporary box with a rigidbody, the last blow an impulse; all put back
-  after. Setting `Physics.simulationMode` makes Unity re-save `ProjectSettings/DynamicsManager.asset`
-  in its current format (same values). The simulated box is the mesh's **trimmed** (`sideTrim` 10 cm,
-  `topTrim` 14 cm): the leaf is 3 cm into each side wall and 9 cm into the vestibule ceiling (3.45 m
-  for a 3.54 m leaf) — whole, it stays jammed or bounces off the ceiling and falls back into the
-  void. Checks it logs: what the leaf starts inside, what it first hits, and **the floor check** (its
-  mesh's lowest vertex over the whole track; poses the solver sank into the floor are lifted out).
-  The yellow box on the gizmo is where it ends. Move the gate or a prop in the vestibule → bake again.
-- **The vestibule was cleared for it** (26/11/2026): the leaf, flat, covers 2.65 of the vestibule's
+- **`GateKnockOff`** (`Scripts/Puzzles/`) moves the leaf: `Shudder` per blow, `KnockOff(impactPoint)`
+  bursts it (this frame: the moment for the dust/sound/shake). Turns on `Bloqueador Abertura`: there
+  is no level behind the gate for the player.
+- **The leaf bursts into pieces with live physics** (14/12/2026; until then a fall baked once in the
+  editor, `GateFallBaker` + `SO_GateFallTrack`, both deleted: it landed too hard and went through
+  whatever had no collider when it was baked). The dented mesh (already subdivided by `MeshDent`) is
+  cut at run time: its triangles are shared out among `pieceCount` (12) cells round seeded points on
+  the leaf's plane, half of them within `clusterRadius` of the last hit point, so the pieces are
+  smaller there and their edges ragged; the cut sides are open. Each piece: own mesh (turned like the
+  leaf, unscaled), the leaf's materials, a convex `MeshCollider` of its own hull **shrunk 10 cm** at
+  each edge on the plane (the leaf is 3 cm into each side wall and 9 cm into the ceiling), a
+  `Rigidbody` (continuous, interpolated), layer `Ignore Raycast`. Launched away from a point
+  `burstDepth` (1.2 m) behind the leaf at the blow, 11 m/s next to it down to 6.5 m/s far off, the
+  downward part mostly taken off, with lift and spin (`LaunchVelocity`). 12 pieces + 3 shards. Measured
+  14/12 in an edit-mode run (Zona1 additive, `Physics.Simulate` in Script mode, renders from
+  `Cam_5_Porton`): straight out at 2.5–6 m/s the big pieces fell 1–2 m from the gate in a pile; now
+  they land 0.5–9 m out, spread over the vestibule. The first `blastCount` (3) cells are
+  shards cut within `blastRadius` (0.4 m) of the blow and shot at `blastSpeed` (16 m/s) in a 30°
+  cone (`ShardVelocity`; 14/12, Iñaki wanted pieces to fly off from the blow). Pieces that start
+  inside one another ignore each other only until `ComputePenetration` says they are apart (ignored
+  for good they flew through one another); the blocker and whatever else they overlap when they
+  appear, for good.
+  Asleep or after 6 s each goes kinematic with no collider: the scraps trip nobody. A skip before the
+  last blow bursts it anyway (off screen). Mesh not readable → the leaf flies out whole.
+- **The burst's frame is kept light** (14/12, Iñaki saw the editor's FPS drop on it; measured with a
+  copy of the leaf in edit mode: 85–120 ms → ~12, ~30 the first time). `NemesisGateEntrance.Start`
+  does, behind the loading screen, the leaf's subdivision (`MeshDent.Prepare`, ~25 ms), the cut
+  (`GateKnockOff.PrepareBurst`: which cell each triangle goes to, by vertex index, so the dents
+  after it do not change it, ~9 ms) and `LoadAudioData` of both clips (Decompress On Load with
+  Preload off: they decoded on the frame they first played). On the burst only positions are read
+  off the dented leaf; normals and tangents are **copied** from it, not recalculated; each hull is
+  cooked off ~40 extreme points (`HullPoints`), not ~1 000 vertices; and **the `MeshCollider` goes on
+  before the `MeshFilter`**: added next to one it takes that mesh and cooks it, and again as convex
+  when made convex (~2 ms a piece, 35 ms of the frame, on a mesh thrown away a line later).
+- **The vestibule was cleared for it** (26/11/2026, for the old whole-leaf fall): the leaf, flat, covers 2.65 of the vestibule's
   3.5 m for 3.6 m from the gate, so the cabinet `Building_13` and the rusty pipe `Pipes_out_2 (2)` moved
   +2.35 m along it, the `Rock` +2.33 m to the far end, the leaning `MetalSheet` shortened to 55 % beside
   it, `Pipes_vertical_long` +0.12 m and `(1)` +0.42 m into the right wall. **Same offsets on their
@@ -1028,17 +1044,17 @@ Everything hangs off `---- GAMEPLAY ---- / Nemesis Zona 2 / Entrada Porton`, tun
   runtime copy of the mesh. The garage-door mesh has 146 vertices, all on the slat edges: it is
   subdivided to ≤0.2 m edges (17 486 vertices) the first time, or a dent in the middle moves nothing.
   **`Garage Doors.fbx` has Read/Write on for this** (a build cannot read vertices without it). The
-  dents bulge outward, which is the underside once the leaf lies: inside the floor, out of sight.
+  dents bulge outward; the pieces are cut from the dented copy.
   Blow sound: `Audio/SFX/Puzzles/sfx_porton_golpe_metalico`.
 - **`NemesisGateEntrance`** (`Scripts/Nemesis/`) is the conductor. Screen taken and given back with
   `RewardBoxCinematic` (new `Begin(shot, lookAt, skippable, prompt)` overload). The Nemesis is its own
   `NemesisCinematicActor`; behind the gate there is no NavMesh, so its agent is **switched off** and
   the body walked by hand to `NemesisMark_Abertura` (2.2 m/s), then back on the NavMesh (the legs
   follow the displacement, `TickLocomotionRate`) and on at the actor's `walkSpeed` (2.4 m/s, set on
-  this actor only). Over the fallen leaf its agent's `baseOffset` is raised by the sheet's thickness
-  (measured in Play 26/11/2026: never inside the leaf, feet at worst 1.7 cm into it while stepping
-  on). It is never put in front of the gate before the leaf is down:
-  the falling leaf sweeps every point there. `Luz Nemesis` (Light + `FogLightBypass`, the escape gate
+  this actor only). It is never put in front of the gate before the leaf bursts: the leaf stands
+  there. `NemesisArmWallGuard` is **switched off** (not suppressed: an added `NemesisPeekRig` lifts
+  the suppression every frame) while the entrance has the Nemesis, and put back on release: folding
+  the arm at the frame and the opening read as the hand twitching mid-shot (14/12/2026). `Luz Nemesis` (Light + `FogLightBypass`, the escape gate
   lamp's recipe) lights the gate during the blows and rides on the Nemesis after.
 - `Pasillo Zona 1 (copia…)` is decoration copied from behind the escape gate (same place relative to
   its `V_Puzzle1Gate`) plus a cube shell (floor, ceiling, walls) in that corridor's materials. Not in
@@ -1154,13 +1170,41 @@ get duplicated into the real items.
 own hierarchy references in `Awake` (so the character model is swappable) and disables itself with
 one aggregated error if anything is still missing.
 
-It is a **Rigidbody + CapsuleCollider** character, not a `CharacterController` — step offset and
-slope limit do not exist here. Movement is written as `linearVelocity` through
+It is a **Rigidbody + CapsuleCollider** character, not a `CharacterController` — the built-in step
+offset and slope limit do not exist here (the step is hand-made, below). Movement is written as `linearVelocity` through
 `ApplyMoveVelocity(Vector3)`, which capsule-casts against `obstacleMask` and projects the horizontal
 component along whatever it is about to hit. Without that deflection the raw assignment overwrites
 the solver's collision response every frame and the player sticks to every prop. `CheckGround`
 probes downward — masked, bounded, and with its return value checked — and its hit normal is what
 `MoveDir` gets projected onto, so a bad probe corrupts movement rather than just grounding.
+
+The probe is one ray down the middle, so it can miss what the capsule is actually standing on.
+Since 2026-12-10 `IsSupportedBelow` is the fallback before "airborne". Walkable ground under the
+bottom hemisphere counts at once. Anything else (a barrel rim, a fallen beam, a prop the capsule
+hangs on by its side) counts once the body has been held still under gravity for
+`heldSupportSeconds`, and it keeps counting until the body falls faster than 0.5 m/s. This matters
+because `!IsGrounded` is not cosmetic: Moving drops to Idle while airborne and zeroes
+`CurrentVelocity`. Before the fallback, a player who fell onto props never moved again, and the 70°
+end face at the top of a pallet ramp read as one frame of air, which stopped the climb dead.
+
+Three more pieces, same day:
+- **Step-up (`TryStepUp`, `maxStepHeight` 0.25 m).** The obstacle cast meets the top edge of
+  anything a few centimetres tall at 60° or more, so an 18 cm pallet deflected like a wall: the
+  player ran on the spot against the two by the Zona 2 exit, next to ArrowWall. A ledge is climbed
+  when the player stands on level ground (gravity on, so never from a ramp), the edge is within
+  `maxStepHeight` of the feet, there is walkable `groundLeyerMask` ground just past it and the
+  capsule fits up there. That mask includes Default, where most props live: crates and cabinets
+  still block because they are tall, not because of their layer. The climb rises as fast as the
+  walk but never past the top in one physics step.
+- **Airborne grace (`airborneGraceSeconds` 0.1 s, `HasLostGround`).** Moving drops to Idle only
+  after that long off the ground, not on the first frame the ray misses.
+- **Slope re-solve.** When `ApplyMoveVelocity` deflects on a ramp, the vertical term is solved again
+  from the ramp normal (`slopeNormal`) for the deflected direction. Before, it kept the rise for the
+  input direction and the body peeled off the ramp at the crest.
+
+The exit-room trash bags (`P_en_TrashBag_01_01 (4)`) collide through their `UCX_` hull, which is
+set non-convex and whose faces point inwards: rays from above go through it, capsule casts and
+overlaps do not. It matches the visible pile closely and nobody can stand on it, so it was left alone.
 
 `SO_Movement` holds speeds, capsule heights per stance and the **noise radii** (crouch 1 / walk 2 /
 run 6) that `FieldOfListening` picks up through the `AudioEmitingZone` sphere the states resize.

@@ -22,6 +22,10 @@ public class MainMenuView : BaseScreenView
     [Tooltip("Title and buttons. Hidden while the camera is away from the starting view.")]
     [SerializeField] private CanvasGroup menuGroup;
 
+    [Tooltip("The column of buttons. Hidden while the menu room is loaded: the things of the room are " +
+             "the buttons then. Shown when the menu runs without it, so it can still be used.")]
+    [SerializeField] private GameObject buttonColumn;
+
     private const float MenuFadeSeconds = 0.25f;
     private float menuTargetAlpha = 1f;
 
@@ -55,6 +59,20 @@ public class MainMenuView : BaseScreenView
         // deselect so the sweep effect returns to its hidden state.
         if (!value && loadGameBtn != null && EventSystem.current != null &&
             EventSystem.current.currentSelectedGameObject == loadGameBtn.gameObject)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+        }
+    }
+
+    /// <summary>The column of buttons, for a menu without the room; with the room its things are the buttons.</summary>
+    public void SetButtonsShown(bool shown)
+    {
+        if (buttonColumn == null || buttonColumn.activeSelf == shown) return;
+
+        buttonColumn.SetActive(shown);
+        if (!shown && EventSystem.current != null &&
+            EventSystem.current.currentSelectedGameObject != null &&
+            EventSystem.current.currentSelectedGameObject.transform.IsChildOf(buttonColumn.transform))
         {
             EventSystem.current.SetSelectedGameObject(null);
         }

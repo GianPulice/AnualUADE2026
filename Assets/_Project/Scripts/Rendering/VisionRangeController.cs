@@ -128,7 +128,13 @@ public class VisionRangeController : MonoBehaviour
     // Current transition speed (in units per second, derived from transitionDuration).
     private float _lerpRate = 4f;
 
-    // Runtime multiplier on the clear range, see SetVisionScale.
+    // Runtime multipliers on the clear range, one per caller, see SetVisionScale. Several effects
+    // pump the fog at once (the escape's sirens, the storm's lightning), so each one owns its own
+    // entry and LateUpdate folds them into _visionScale. A single shared float used to be "one
+    // caller at a time": the second writer silently erased the first, and whoever reset it to 1
+    // cut the other's flash short.
+    private readonly Dictionary<Object, float> _visionScales = new Dictionary<Object, float>();
+    private readonly List<Object> _deadScaleOwners = new List<Object>();
     private float _visionScale = 1f;
 
     // ── Lifecycle ───────────────────────────────────────────────────────────
@@ -215,8 +221,11 @@ public class VisionRangeController : MonoBehaviour
             frame.playerLightColor = _playerLight.OverrideColor;
         }
 
-        // A pulse on top of whatever preset rules (the escape's sirens): on the frame only, like the
-        // light override above, so it never leaks into the lerp.
+        // A pulse on top of whatever preset rules (the escape's sirens, lightning): on the frame
+        // only, like the light override above, so it never leaks into the lerp. Folded here, in
+        // LateUpdate at order 100, so a value written in any Update this frame lands this frame —
+        // the fog opens on the same frame as the light that caused it.
+        _visionScale = ResolveVisionScale();
         frame.visionStart *= _visionScale;
         frame.visionEnd *= _visionScale;
 
@@ -291,13 +300,54 @@ public class VisionRangeController : MonoBehaviour
     /// <summary>
     /// Multiplies the clear range (visionStart and visionEnd) of whatever preset is on, every frame,
     /// with no lerp: for an effect that pumps the fog faster than a preset transition can (the
-    /// escape's sirens widen it on each flash, <see cref="EscapeAlarmLights"/>). 1 = as the preset
-    /// says. One caller at a time: whoever sets it puts it back to 1.
+    /// escape's sirens widen it on each flash, <see cref="EscapeAlarmLights"/>; lightning clears it,
+    /// <see cref="StormController"/>). 1 = as the preset says.
+    ///
+    /// Each <paramref name="owner"/> keeps its own value, so callers never overwrite each other;
+    /// they are combined once a frame (<see cref="CombineVisionScales"/>). Setting 1 is the same as
+    /// <see cref="ClearVisionScale"/>. An owner that gets destroyed without clearing is dropped on
+    /// the next frame, so a stuck fog cannot outlive the effect that opened it.
     /// </summary>
-    public void SetVisionScale(float scale) => _visionScale = Mathf.Max(0.01f, scale);
+    public void SetVisionScale(Object owner, float scale)
+    {
+        if (owner == null) return;
+        if (Mathf.Approximately(scale, 1f)) _visionScales.Remove(owner);
+        else _visionScales[owner] = Mathf.Max(0.01f, scale);
+    }
 
-    /// <summary>The multiplier <see cref="SetVisionScale"/> set (1 = none).</summary>
+    /// <summary>Removes <paramref name="owner"/>'s multiplier. Safe to call when it has none.</summary>
+    public void ClearVisionScale(Object owner)
+    {
+        if (owner != null) _visionScales.Remove(owner);
+    }
+
+    /// <summary>The combined multiplier applied on the last frame (1 = none).</summary>
     public float VisionScale => _visionScale;
+
+    private float ResolveVisionScale()
+    {
+        if (_visionScales.Count == 0) return 1f;
+
+        // Unity's == null is true for a destroyed object that is still a live C# key.
+        _deadScaleOwners.Clear();
+        foreach (Object owner in _visionScales.Keys)
+            if (owner == null) _deadScaleOwners.Add(owner);
+        for (int i = 0; i < _deadScaleOwners.Count; i++) _visionScales.Remove(_deadScaleOwners[i]);
+
+        return _visionScales.Count == 0 ? 1f : CombineVisionScales(_visionScales.Values);
+    }
+
+    /// <summary>
+    /// Folds every active multiplier into the one the fog uses this frame. Each value is > 0;
+    /// above 1 widens the clear range, below 1 narrows it. Never called with an empty set.
+    /// </summary>
+    private static float CombineVisionScales(IEnumerable<float> scales)
+    {
+        // TODO(Iñaki): decide how simultaneous requests combine — see the chat for the trade-offs.
+        float combined = 1f;
+        foreach (float s in scales) combined = Mathf.Max(combined, s);
+        return combined;
+    }
 
     /// <summary>Change the default config at runtime (e.g. on a level change).</summary>
     public void SetDefaultConfig(SO_VisionFogConfig newDefault)

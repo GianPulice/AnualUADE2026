@@ -19,6 +19,10 @@ public class ScreenManager : Singleton<ScreenManager>
              "still work, just uncovered.")]
     [SerializeField] private LoadingScreenView loadingScreenPrefab;
 
+    [Tooltip("Quitting goes through the loading screen too (EXITING, Starfield, CRT power-off). " +
+             "Off: just a fade to black, and the game closes.")]
+    [SerializeField] private bool quitThroughLoadingScreen;
+
     private Stack<string> activeScreens = new Stack<string>();
 
     private LoadingScreenView loadingScreen;
@@ -89,7 +93,8 @@ public class ScreenManager : Singleton<ScreenManager>
     }
 
     /// <summary>
-    /// Quits the game behind the loading screen: fade to black, unload the active scenes, hold the
+    /// Quits the game: a fade to black and it closes. With <see cref="quitThroughLoadingScreen"/>
+    /// on, behind the loading screen instead: fade to black, unload the active scenes, hold the
     /// loading screen for the minimum time, quit. Every Exit button goes through here.
     ///
     /// Static so a button can call it without first checking the manager exists — with no
@@ -107,7 +112,10 @@ public class ScreenManager : Singleton<ScreenManager>
 
         try
         {
-            await RunBehindLoadingScreenAsync(UnloadAllGroupsAsync, revealAfter: false, exiting: true);
+            if (quitThroughLoadingScreen)
+                await RunBehindLoadingScreenAsync(UnloadAllGroupsAsync, revealAfter: false, exiting: true);
+            else
+                await FadeOutForQuitAsync();
         }
         finally
         {
@@ -117,6 +125,18 @@ public class ScreenManager : Singleton<ScreenManager>
         }
 
         QuitApplication();
+    }
+
+    /// <summary>
+    /// The plain way out: the screen fades to black, nothing else shows. The scenes are left loaded:
+    /// quitting takes them down. The UI stays locked, so nothing answers a click in the dark.
+    /// </summary>
+    private async UniTask FadeOutForQuitAsync()
+    {
+        if (loadingScreen == null) return;
+
+        SetUIInputLocked(true);
+        await loadingScreen.FadeToBlackAsync(this.GetCancellationTokenOnDestroy());
     }
 
     private static void QuitApplication()

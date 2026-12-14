@@ -48,7 +48,11 @@ public class PlayerMovingState : BaseState<PlayerStateManager.EPlayerState>
         {
             NextState = PlayerStateManager.EPlayerState.Crouch;
         }
-        else if (!playerStateManager.IsGrounded)
+        // Not on the first airborne frame: the probe misreads single frames at the crest of a ramp,
+        // and leaving here zeroes the speed and releases a toggled sprint. Inside the grace the
+        // movement below keeps steering, and with gravity on it never lifts the body (see
+        // PlayerStateManager.MoveVerticalSpeed), so a real fall still falls.
+        else if (playerStateManager.HasLostGround)
         {
             NextState = PlayerStateManager.EPlayerState.Idle;
         }
