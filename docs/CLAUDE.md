@@ -768,7 +768,21 @@ unpaused frame) and `ApplyTimeBonus(seconds)` (capped at `TimerDuration`, so it 
 exploded module). Both raise `ModuleEvents.OnTimeAdjusted(module, delta)` with the delta actually
 applied — it also fires while the timer is paused, where no tick would follow to show it.
 
-**On screen.** Outside the inventory the countdown is read off the player's camera feed
+**The Architect's console (since 18/12).** Besides his voice, the Architect writes short comments
+for nobody, on his own, in a console window over the taskbar's CONSOLE button
+(`ConsoleCommentDirector` + `ConsolePopupView`, `docs/UI-System.md` §7.8). To add or change what he
+writes, edit `ScriptableObjects/Architect/SO_ConsoleCommentBank.asset`: pick the trigger and type the
+comment as plain text; the console adds the time, the prompt and the wrapping, and warns in the
+Inspector when a comment would take more than three lines.
+
+**On screen (since 18/12).** Outside the inventory the countdown lives on **DEVICE.EXE**, a button of
+the Architect's taskbar at the bottom of the HUD (`HUDCanvas` › `Taskbar`, `docs/UI-System.md` §7.8):
+`--:--` until a module starts, `M1 14:35` while it runs, `M1 DISARMED` / `M1 FAILED` after, amber and
+red with the feed readout's stages and blink. A module's start still plays on the camera feed (banner,
+count-up in the middle); the line then travels into the button, the feed raises
+`PlayerCameraFeed.OnReadoutDocked` and empties its line, so the time is never on screen twice. A start
+with the inventory open waits for it to close. Before the taskbar (and in a scene without it) the
+countdown was read off the player's camera feed
 (`PlayerCameraFeed`, burnt into the picture bottom left): `00:00` until a module starts; its start
 types the line in at 00:00, counts the time up to the module's and hands over to the countdown
 (`M1:IN PROGRESS  14:35`), once per module. With none running it keeps the last one that ran
@@ -941,7 +955,9 @@ which would otherwise find the boxes still in their baskets and solve the puzzle
 #### Zona 1 → Zona 2 (`Zone2EntryTeleport`)
 
 Zona 1 ends at the level's `WinTrigger`, past the gate: `GameResultManager.ReportWin` hands the win
-to `EscapeSequenceDirector` (the `IWinPresenter` during the chase), which plays the gate shot and
+to `EscapeSequenceDirector` (the `IWinPresenter` during the chase), which plays the gate shot (the
+Nemesis's strike on the fallen gate lands with Zona 2's blow sound, `sfx_porton_golpe_metalico`, and a
+shake: `SO_EscapeSequenceConfig.endingStrikeClip/ImpactDelay/Volume`) and
 then calls the commit — the Win screen, game frozen. **`Zone2EntryTeleport`** (`Scripts/Escape/`, on
 `Zona_2_Spawnpoint`) turns that into a handover: while it is enabled with `continueAfterEscape` on,
 it sits in the static slot `EscapeSequenceDirector.ContinuePastEnding`, and the director, instead of
@@ -1092,15 +1108,65 @@ therefore goes through `UIStateManager` — which is what sets `timeScale = 0`, 
 module timers are unscaled. The layout is the spec's: topbar, device HUD, grouped list, detail
 panel, discard footer.
 
-- `InventoryView` rebuilds the list on every refresh and instantiates a `GroupLabelView` per
-  **non-empty** category; `ItemSlotView` is the row and reports clicks back to the controller.
-  Rows carry two marks, state in `InventoryManager` (`IsNew`/`IsRead`, session only, not saved):
-  an amber `NEW` before the category tag from pickup until the item is selected, and a grey text and
-  icon for a `Note` already read (a note is read by being selected; a Text note shows its doc on the spot).
-  `InventoryManagerUI` sets both and calls `InventoryView.RefreshMarks`. The grey text is a theme
-  role (`ItemSlotView.readTextRole`, `TextMuted`) set through the row text's `UIThemeApplier`, not a
-  color written to the text: the applier repaints on every `OnEnable` and the rows are pooled, so a
-  direct color was lost the next time the inventory opened.
+- **LEDGER.EXE (18–19/12/2026).** The list is the Architect's ledger, not a bag: every discovered
+  zone with **everything placed in it**, picked up or not. `LedgerListView` (was `InventoryView`,
+  same GUID) rebuilds it on every refresh from `LedgerModel.BuildZones(InventoryManager.ZoneCatalog)`
+  laid out by `LedgerLayout` (pure, `WIRED.Utils`, tested):
+  - a `Zone Divider` per zone (`ZONE_02 - THE BASEMENT ..... 03/07`; from the second zone on,
+    clicking it folds the zone, `[-]`/`[+]`), a `GroupLabelView` per non-empty category in the order
+    KEYS, COMPONENTS, ESSENTIAL (`Special`), NOTES, items alphabetical (ties by ID), numbered from 1
+    in each zone;
+  - a carried item is an `ItemSlotView` (selectable, opens its detail) showing `RETRIEVED 02:14`, or
+    an amber `NEW` until selected; anything else is a non-selectable `Ledger Row`: `AWAITING --:--`
+    (muted), or `RETRIEVED` (used up — the ledger counts what was found, not what is carried).
+    The time is the taskbar clock (`TaskbarClock.NowSeconds`) of the **first** pickup.
+  - When it opens, what changed since the last open sweeps once in red (`LedgerRowSweep`,
+    `LedgerListView.PlayUpdateSweep`): a new zone's whole block, items retrieved, rewards a capture
+    took back (`PuzzleCaptureRestart.RewardLost` puts them back to AWAITING).
+  - Footer `NN OBJECTS | NN RETRIEVED | SYNCED` and the Architect's last two console lines
+    (`ConsoleLog`).
+  - **Opens out of its taskbar button (19/12):** `LAYOUT`'s `InventoryTabPanelAnimator` has
+    `opensFromTaskbar` on: the whole window, content and all, scales up on both axes (0.22 s
+    easeOutCubic, unscaled) with the point of its bottom edge right above the LEDGER.EXE button
+    riding from the button (`LedgerWindowOrigin` on it -> `TaskbarDock.LedgerOrigin`) to its place,
+    and shrinks back into the button on close (0.16 s). Worked out from that point, not the pivot, so
+    the stretched rect is never re-pivoted. **Through screen coordinates**: the button is on the HUD's
+    Overlay canvas, the inventory is drawn by `CanvasCRTPresenter`'s own camera at y -10000, so world
+    positions do not line up between them. Off, the animator grows the panel as before (the doc panel
+    still does). The empty-outline version (`WindowZoomOutline`) was dropped: it read as a tab.
+    LEDGER.EXE's badge is a big `+`, no count. Taskbar buttons up are dark grey (`SurfaceButton`
+    #3A3A3A, white text), pushed in `SurfacePanel`; DEVICE.EXE turns only its TIME TEXT amber / red
+    (`TaskbarButtonView.SetValueColor`), blinking at the feed readout's pace.
+  - **New zones fold the old ones (19/12):** when a zone appears (and on the first list of a level)
+    every earlier zone folds, so the ledger does not grow level after level; a folded zone with an
+    item that changed sweeps its divider. `LevelTransition` no longer empties the inventory either
+    (`SO_LevelTransition.clearInventory` is gone).
+  - **Zones:** `SO_ZoneDefinition` (`ScriptableObjects/Zones/`, id, name, order, placed items —
+    pickups and puzzle rewards) listed in `SO_ZoneCatalog`, which `InventoryManager` (Data scene)
+    holds. A new item must be added to its zone, or it shows under the last discovered zone with a
+    warning. A zone is discovered by `ZoneEntryTrigger` (prefab `Prefabs/Levels/ZoneEntryTrigger`;
+    Zona 1 on level start, Zona 2 a box over the whole zone) and by `Zone2EntryTeleport.destinationZone`.
+    The first zone always shows.
+  - **The inventory travels between zones** (decision 18/12): `SaveGame.ReachLevel` no longer empties
+    it. The save (v2) keeps `carriedItems`, `discoveredZones` and `retrieved`; a load restores them
+    (`InventoryManager.RestoreFromIDs` through the catalog) and a scene pickup whose item was retrieved
+    before the save destroys itself (`LedgerModel.WasRetrievedBeforeLoad`): Zona 1 and 2 share a scene.
+    The save also keeps the taskbar clock
+    (`clockSeconds`): a loaded run carries on from it (`TaskbarClock.ResumeAt`), so ledger times never
+    go backwards. The three valve notes now have their
+    own IDs (`nota_valvulas_center/left/right`).
+  - **Time passes inside (19/12):** `TaskbarClock` starts at 01:00 (`clockStart`, scaled `Time.time`)
+    and a zone's first discovery moves it forward to `SO_ZoneDefinition.arrivalClock` if it is behind,
+    never back (`TaskbarClock.AdvanceTo`, from `LedgerModel.Discover`, not from a save's `Restore`):
+    Zona 1 `01:00`, Zona 2 `02:00`. Security cameras burn the same clock in Play. The module countdown
+    (DEVICE.EXE) runs on unscaled time, so it keeps counting while the inventory pauses; the clock stops.
+- Rows carry two marks, state in `InventoryManager` (`IsNew`/`IsRead`, session only, not saved):
+  `NEW` from pickup until the item is selected, and a grey text and icon for a `Note` already read
+  (a note is read by being selected; a Text note shows its doc on the spot). `InventoryManagerUI`
+  sets both and calls `LedgerListView.RefreshMarks`. The grey text is a theme role
+  (`ItemSlotView.readTextRole`, `TextMuted`) set through the row text's `UIThemeApplier`, not a color
+  written to the text: the applier repaints on every `OnEnable` and the rows are pooled, so a direct
+  color was lost the next time the inventory opened.
 - `ItemDetailView` fills header, description and metadata, and drives the **doc panel**
   (`DocPanelView`) for `ContentType.Text` items. There is no open-doc button: selecting a Text item
   shows its text in the panel at once (selecting another Text item swaps it, scroll back to the top),
@@ -2786,7 +2852,7 @@ the door with a physical barrier the vision/hearing raycasts already respect.
 
 **Renderer Feature order** (`PC_Renderer.asset`): SSAO, then Vision Fog (BeforeRenderingPostProcessing, 550), then at AfterRenderingPostProcessing (600, where list order decides) SecurityCameraFeed, PlayerCameraFeed and PS1Effect last. Fog must precede PS1 so world-space coherence is preserved before the pixelation pass; the two camera feeds must precede it so their burnt-in overlay is pixelated with the picture.
 
-**Camera feeds**: `SecurityCameraFeed` (security shots) and `PlayerCameraFeed` (the player's FreeLook rig) each drive a fullscreen pass that is only enqueued while their Cinemachine camera is live on the brain — see `docs/Materials-System.md` §7.3. The player feed also draws the camera's boots — the wake-up's (`WakeUpCinematicView`, `OpeningStyle.CameraBoot`) and its own reboot after a capture — through the shared static state in `PlayerCameraBoot`, and opens the lens for their fisheye through `PlayerCameraFeed.LensFovOffset`, which `CameraSprintEffect` — still the only writer of the lens FOV — adds on top.
+**Camera feeds**: `SecurityCameraFeed` (security shots) and `PlayerCameraFeed` (the player's FreeLook rig) each drive a fullscreen pass that is only enqueued while their Cinemachine camera is live on the brain — see `docs/Materials-System.md` §7.3. The player feed also draws the camera's boots — the wake-up's (`WakeUpCinematicView`, `OpeningStyle.CameraBoot`) and its own reboot after a capture — through the shared static state in `PlayerCameraBoot`, and opens the lens for their fisheye through `PlayerCameraFeed.LensFovOffset`, which `CameraSprintEffect` — still the only writer of the lens FOV — adds on top. While a security feed is on the air the taskbar's FEED button shows its `SecurityCameraFeed.taskbarName` (`FeedTaskButton`, via `SecurityCameraFeed.OnAir`; empty = `FEED_03`): `FEED_1_12` / `FEED_1_8` on the escape's ending shots, `FEED_2_1` on Zona 2's Nemesis entrance.
 
 ### Living darkness barrier (`DarknessGaze`)
 

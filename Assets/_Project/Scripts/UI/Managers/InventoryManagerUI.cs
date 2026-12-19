@@ -38,7 +38,7 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
     public void RequestClose() => CloseInventory();
 
     [Header("Views")]
-    [SerializeField] private InventoryView inventoryView;
+    [SerializeField] private LedgerListView inventoryView;
     [SerializeField] private ItemDetailView itemDetailView;
     [SerializeField] private InventoryTabPanelAnimator panelAnimator;
 
@@ -84,6 +84,7 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
         InventoryEvents.OnItemAdded += HandleItemAdded;
         InventoryEvents.OnItemRemoved += HandleItemRemoved;
         InventoryEvents.OnItemSelected += HandleItemSelected;
+        LedgerEvents.OnLedgerChanged += RefreshItemList;
     }
 
     private void UnsubscribeFromEvents()
@@ -91,6 +92,7 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
         InventoryEvents.OnItemAdded -= HandleItemAdded;
         InventoryEvents.OnItemRemoved -= HandleItemRemoved;
         InventoryEvents.OnItemSelected -= HandleItemSelected;
+        LedgerEvents.OnLedgerChanged -= RefreshItemList;
     }
 
     // ------------------ Input ------------------
@@ -151,6 +153,10 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
         if (panelAnimator != null) panelAnimator.Open();
         else inventoryView?.SetVisible(true);
         RefreshItemList();
+
+        // What changed in the ledger since it was last open sweeps once (a new zone, items
+        // retrieved or lost to a capture).
+        inventoryView?.PlayUpdateSweep();
 
         // Clean slate: no leftover highlight and the pop-up folded.
         ClearSelection();

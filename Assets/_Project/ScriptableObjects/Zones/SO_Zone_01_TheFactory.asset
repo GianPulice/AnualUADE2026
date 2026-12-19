@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f21888198e8e10642a16d9c7f8069703, type: 3}
+  m_Name: SO_Zone_01_TheFactory
+  m_EditorClassIdentifier: 
+  zoneId: ZONE_01
+  displayName: THE FACTORY
+  order: 1
+  arrivalClock: '01:00'
+  placedItems:
+  - {fileID: 11400000, guid: 97145eeb98bee20439e237306637239d, type: 2}
+  - {fileID: 11400000, guid: 3724921ce8d206f4db2678496ce56d96, type: 2}
+  - {fileID: 11400000, guid: 01d3e972ecba23e4c87e54426c70f997, type: 2}
+  - {fileID: 11400000, guid: ac7613db5701f2242be0dec25ac4a91b, type: 2}
+  - {fileID: 11400000, guid: e4973c235b5600e4caf8011e6943f16b, type: 2}
+  - {fileID: 11400000, guid: 8489d61e6c4458045ba525d91adc4cc1, type: 2}
+  - {fileID: 11400000, guid: 85c61301028d4d64ba4dd8f9a552dcf6, type: 2}
+  - {fileID: 11400000, guid: 295ff2b7bf839e24db19d08b2eef82c6, type: 2}
+  - {fileID: 11400000, guid: d3906647a151b8340a108eb835d9e2a4, type: 2}
+  - {fileID: 11400000, guid: 604eea3f25522774995a344ed95dfcbb, type: 2}
+  - {fileID: 11400000, guid: c40c14cea439d3047b269349ca08e106, type: 2}
+  - {fileID: 11400000, guid: aa213a0a7f2724145888238bbf568661, type: 2}
+  - {fileID: 11400000, guid: 6110b4ab800f8e941aa9d3362ed4fb18, type: 2}
+  - {fileID: 11400000, guid: 0ca500b3864fc3545addc74900afcb4b, type: 2}

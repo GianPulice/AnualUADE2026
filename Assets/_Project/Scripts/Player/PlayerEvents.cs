@@ -16,6 +16,7 @@ public static class PlayerEvents
     private static void ResetStatics()
     {
         OnPlayerCaptured = null;
+        OnLanded = null;
         CaptureShotSeconds = 0f;
     }
 
@@ -31,6 +32,16 @@ public static class PlayerEvents
     public static event Action<PlayerStateManager> OnPlayerCaptured;
 
     public static void PlayerCaptured(PlayerStateManager player) => OnPlayerCaptured?.Invoke(player);
+
+    /// <summary>
+    /// The player landed from a real fall (the falling animation was playing), with how far they
+    /// dropped in metres. Raised by PlayerStateManager on the landing, once per fall, before a
+    /// knockdown starts (that one is fallKnockdownHeight and up). Only for reactions: the Architect's
+    /// console laughs at a drop high enough (SO_ConsoleCommentBank.FallCommentMeters).
+    /// </summary>
+    public static event Action<PlayerStateManager, float> OnLanded;
+
+    public static void Landed(PlayerStateManager player, float dropMeters) => OnLanded?.Invoke(player, dropMeters);
 
     /// <summary>
     /// Seconds a capture stays on screen before anything covers it or takes the player away: the

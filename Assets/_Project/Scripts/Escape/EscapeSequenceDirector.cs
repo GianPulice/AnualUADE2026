@@ -1398,8 +1398,9 @@ public class EscapeSequenceDirector : MonoBehaviour, IWinPresenter
     /// The Nemesis strikes at the gate that has just fallen in its face. It lands a beat behind the
     /// gate (<see cref="SO_EscapeSequenceConfig.EndingNemesisArrivalDelay"/>), so this waits for it to
     /// stand on its mark first, holds there a moment facing the gate
-    /// (<see cref="SO_EscapeSequenceConfig.EndingAttackDelay"/>), and only then throws the strike. It
-    /// does not wait for the clip to end: the hold that follows covers it, and the win screen
+    /// (<see cref="SO_EscapeSequenceConfig.EndingAttackDelay"/>), and only then throws the strike; when
+    /// it lands (<see cref="SO_EscapeSequenceConfig.EndingStrikeImpactDelay"/>) it sounds and shakes
+    /// the shot. It does not wait for the clip to end: the hold that follows covers it, and the win screen
     /// freezes the game on its last frame.
     /// </summary>
     private async UniTask AttackGateAsync(CancellationToken token)
@@ -1414,7 +1415,17 @@ public class EscapeSequenceDirector : MonoBehaviour, IWinPresenter
         await WaitOrSkip(config.EndingAttackDelay, token);
 
         // A skip goes straight to the win, with the Nemesis already put on its mark.
-        if (!skipRequested) actor.Attack();
+        if (skipRequested || !actor.Attack()) return;
+
+        // The blow lands: the same thud as its blows on Zona 2's gate, and the camera feels it.
+        await WaitOrSkip(config.EndingStrikeImpactDelay, token);
+        if (skipRequested) return;
+
+        AudioClip clip = config.EndingStrikeClip;
+        Transform at = stage.endGate != null ? stage.endGate.transform : actor.Body;
+        if (clip != null && at != null && AudioManager.Exists)
+            AudioManager.Instance.PlaySFX(clip, at.position, config.EndingStrikeVolume);
+        if (gateShot != null && gateShot.IsLive) gateShot.Shake(config.GateShakeAmplitude, config.GateShakeSeconds);
     }
 
     private async UniTask WaitOrSkip(float seconds, CancellationToken token)

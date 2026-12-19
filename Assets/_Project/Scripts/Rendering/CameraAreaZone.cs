@@ -34,11 +34,32 @@ public class CameraAreaZone : MonoBehaviour
     private static readonly List<CameraAreaZone> Occupied = new List<CameraAreaZone>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetStatics() => Occupied.Clear();
+    private static void ResetStatics()
+    {
+        Occupied.Clear();
+        OnCurrentLabelChanged = null;
+    }
 
     /// <summary>The label of the innermost zone the player is in; null outside every zone. An empty
     /// one means the default label.</summary>
     public static string CurrentLabel => Occupied.Count > 0 ? Occupied[Occupied.Count - 1].label : null;
+
+    /// <summary>
+    /// <see cref="CurrentLabel"/> changed (the player went into or out of an area, or one was
+    /// disabled with them inside). Raised only when the label actually differs: stepping from one
+    /// box to another of the same area says nothing.
+    /// </summary>
+    public static event System.Action<string> OnCurrentLabelChanged;
+
+    private static void Occupy(CameraAreaZone zone, bool inside)
+    {
+        string before = CurrentLabel;
+        Occupied.Remove(zone);
+        if (inside) Occupied.Add(zone);
+
+        string after = CurrentLabel;
+        if (after != before) OnCurrentLabelChanged?.Invoke(after);
+    }
 
     private bool isPlayerInside;
 
@@ -52,7 +73,7 @@ public class CameraAreaZone : MonoBehaviour
     private void OnDisable()
     {
         // Disabled (or unloaded) with the player inside: never leave its label on screen.
-        if (isPlayerInside) Occupied.Remove(this);
+        if (isPlayerInside) Occupy(this, false);
         isPlayerInside = false;
     }
 
@@ -62,8 +83,7 @@ public class CameraAreaZone : MonoBehaviour
         if (isPlayerInside) return;   // Several colliders on the player.
 
         isPlayerInside = true;
-        Occupied.Remove(this);
-        Occupied.Add(this);
+        Occupy(this, true);
     }
 
     private void OnTriggerExit(Collider other)
@@ -72,7 +92,7 @@ public class CameraAreaZone : MonoBehaviour
         if (!isPlayerInside) return;
 
         isPlayerInside = false;
-        Occupied.Remove(this);
+        Occupy(this, false);
     }
 
 #if UNITY_EDITOR

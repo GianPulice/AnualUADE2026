@@ -34,3 +34,6 @@ MonoBehaviour:
   AccentBgSubtle: {r: 0.101960786, g: 0.03137255, b: 0.03137255, a: 1}
   AccentBgDeep: {r: 0.078431375, g: 0.023529412, b: 0.023529412, a: 1}
   AccentBorder: {r: 0.29411766, g: 0.047058824, b: 0.047058824, a: 1}
+  TimerWarning: {r: 1, g: 0.6, b: 0, a: 1}
+  TimerCritical: {r: 0.8, g: 0.101960786, b: 0.101960786, a: 1}
+  SurfaceButton: {r: 0.22745098, g: 0.22745098, b: 0.22745098, a: 1}

@@ -349,6 +349,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::InventoryManager
   initialItems: []
   specialItemRules: {fileID: 11400000, guid: 02e902518ccc4d95bee3c6db1ff31eb9, type: 2}
+  zoneCatalog: {fileID: 11400000, guid: 7d1124c7ab3de7840817518d51fa1d50, type: 2}
 --- !u!1 &595979347
 GameObject:
   m_ObjectHideFlags: 0

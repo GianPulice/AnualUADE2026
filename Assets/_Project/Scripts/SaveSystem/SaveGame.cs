@@ -170,9 +170,7 @@ public static class SaveGame
         RestoreModules(data);
         RestorePuzzles(data);
 
-        // The level always starts with an empty inventory: that is how it was when it was saved
-        // (ReachLevel empties it), and the session reset re-seeds the testing items.
-        if (InventoryManager.Exists) InventoryManager.Instance.ClearAll();
+        RestoreInventoryAndLedger(data);
 
         Debug.Log($"[{nameof(SaveGame)}] Slot {data.slotIndex} loaded: level '{data.levelId}' in group " +
                   $"'{data.sceneGroupLabel}'.");
@@ -182,7 +180,8 @@ public static class SaveGame
 
     /// <summary>
     /// The player has just reached the start of <paramref name="level"/> through the real path.
-    /// Empties the inventory and writes the run into the active slot.
+    /// Writes the run into the active slot. The inventory travels with the player (design decision,
+    /// 18/12: reaching Zona 2 no longer empties it), and the save keeps it with the ledger.
     /// </summary>
     public static void ReachLevel(SO_SaveLevel level)
     {
@@ -191,8 +190,6 @@ public static class SaveGame
             Debug.LogWarning($"[{nameof(SaveGame)}] ReachLevel with no valid SO_SaveLevel: nothing done.");
             return;
         }
-
-        if (InventoryManager.Exists) InventoryManager.Instance.ClearAll();
 
         if (ActiveSlot == NoSlot)
         {
@@ -317,7 +314,33 @@ public static class SaveGame
         if (PuzzleStateManager.Exists)
             data.puzzles = SavedPuzzleState.FromSnapshot(PuzzleStateManager.Instance.Snapshot());
 
+        if (InventoryManager.Exists) data.carriedItems = InventoryManager.Instance.GetItemIDs();
+        LedgerModel.Snapshot(data.discoveredZones, data.retrieved);
+        data.clockSeconds = TaskbarClock.NowSeconds;
+
         return data;
+    }
+
+    /// <summary>
+    /// The items carried and LEDGER.EXE's record, back as they were saved. A v1 file has neither:
+    /// the level starts with nothing, as it always did. IDs are turned back into assets through the
+    /// zone catalog (<see cref="InventoryManager.ZoneCatalog"/>); one it does not list is skipped with
+    /// a warning.
+    /// </summary>
+    private static void RestoreInventoryAndLedger(SaveData data)
+    {
+        SO_ZoneCatalog catalog = InventoryManager.Exists ? InventoryManager.Instance.ZoneCatalog : null;
+        if (InventoryManager.Exists)
+        {
+            if (catalog == null)
+                Debug.LogWarning($"[{nameof(SaveGame)}] InventoryManager has no zone catalog: the saved items " +
+                                 "cannot be restored.");
+            InventoryManager.Instance.RestoreFromIDs(data.carriedItems ?? new List<string>(),
+                                                     catalog != null ? catalog.AllItems() : new List<SO_InventoryItem>());
+        }
+
+        LedgerModel.Restore(data.discoveredZones, data.retrieved, catalog);
+        if (data.clockSeconds > 0f) TaskbarClock.ResumeAt(data.clockSeconds);
     }
 
     private static void RestoreModules(SaveData data)

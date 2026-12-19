@@ -21,7 +21,8 @@ public enum LevelTransitionTrigger
 /// The next level is a scene group of the 'Scene List' asset (ScriptableObjects/Screen and Scenes),
 /// loaded by the ScreenManager like any other screen — loading screen and input lock included. The
 /// persistent managers (modules, puzzles) live in the Data scene, so their state goes with the
-/// player; the inventory is emptied on the way unless <see cref="ClearInventory"/> is off.
+/// player, and so does the inventory (design decision, 19/12: LEDGER.EXE folds the earlier zones
+/// instead of the level emptying it).
 /// </summary>
 [CreateAssetMenu(fileName = "SO_LevelTransition", menuName = "Scriptable Objects/Levels/Level Transition")]
 public class SO_LevelTransition : ScriptableObject
@@ -43,13 +44,8 @@ public class SO_LevelTransition : ScriptableObject
              "finish. Gameplay time: it waits while the game is paused.")]
     [SerializeField, Min(0f)] private float delaySeconds;
 
-    [Tooltip("Empty the inventory before the next level loads. Nothing found in one level travels " +
-             "to the next.")]
-    [SerializeField] private bool clearInventory = true;
-
     public string NextGroupLabel => nextGroupLabel;
     public LevelTransitionTrigger Trigger => trigger;
     public string RequiredPuzzleId => requiredPuzzleId;
     public float DelaySeconds => delaySeconds;
-    public bool ClearInventory => clearInventory;
 }

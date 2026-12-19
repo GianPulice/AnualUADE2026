@@ -11,6 +11,11 @@ public class InventoryManager : Singleton<InventoryManager>, ISessionResettable
     [Tooltip("One-Special-at-a-time rule for the hub cores. Empty = no limit.")]
     [SerializeField] private SO_SpecialItemRules specialItemRules;
 
+    [Header("Ledger")]
+    [Tooltip("Every zone and what was placed in it: LEDGER.EXE lists it, and a loaded save turns its " +
+             "item and zone IDs back into assets with it.")]
+    [SerializeField] private SO_ZoneCatalog zoneCatalog;
+
     // The internal list. Private — the outside world only reads through GetAllItems().
     private List<SO_InventoryItem> items = new List<SO_InventoryItem>();
 
@@ -61,6 +66,8 @@ public class InventoryManager : Singleton<InventoryManager>, ISessionResettable
     public bool IsRead(SO_InventoryItem item) => item != null && read.Contains(item);
 
     public SO_SpecialItemRules SpecialItemRules => specialItemRules;
+
+    public SO_ZoneCatalog ZoneCatalog => zoneCatalog;
 
     /// <summary>The Special item currently carried, or null.</summary>
     public SO_InventoryItem CarriedSpecial =>
@@ -153,8 +160,8 @@ public class InventoryManager : Singleton<InventoryManager>, ISessionResettable
 
     /// <summary>
     /// Empties the inventory, raising <see cref="InventoryEvents.OnItemRemoved"/> per item so any
-    /// open UI follows. Used when the player leaves a level for the next one
-    /// (<see cref="LevelTransition"/>): nothing found in one level travels to the next. Unlike
+    /// open UI follows. Nothing calls it on a level change any more (19/12): the inventory travels
+    /// with the player and LEDGER.EXE folds the earlier zones. Unlike
     /// <see cref="ResetForNewSession"/> it does not re-seed the testing list.
     /// </summary>
     public void ClearAll()

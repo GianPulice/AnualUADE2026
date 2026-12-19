@@ -100,6 +100,9 @@ MonoBehaviour:
   dustShotDelay: 0.35
   endingAttackDelay: 0.35
   endingHoldSeconds: 2.5
+  endingStrikeClip: {fileID: 8300000, guid: 6caba74ba71387c43906dc10f8bc9bea, type: 3}
+  endingStrikeImpactDelay: 0.4
+  endingStrikeVolume: 1
   paceNear: 0.92
   paceFar: 1.25
   paceNearDistance: 2.5

@@ -867,7 +867,9 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
             {
                 falling = false;
                 // Before isFalling clears, so the Animator takes the impact and not the landing.
-                if (fallTopY - transform.position.y >= fallKnockdownHeight) StartKnockdown();
+                float drop = fallTopY - transform.position.y;
+                PlayerEvents.Landed(this, drop);
+                if (drop >= fallKnockdownHeight) StartKnockdown();
                 fallTopY = transform.position.y;
             }
         }

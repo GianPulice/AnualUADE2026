@@ -126,7 +126,7 @@ public class SO_PlayerCameraFeedConfig : ScriptableObject
     {
         "> BODY CAM ......... LINKED",
         "> DEVICE ........... 3 MODULES",
-        "> MODULE TIMER ..... ON FEED",
+        "> MODULE TIMER ..... DEVICE.EXE",
         "> RECORDING ........ READY",
     };
 
@@ -318,13 +318,24 @@ public class SO_PlayerCameraFeedConfig : ScriptableObject
         }
     }
 
+    /// <summary>The module's short name, shared by the readout and the taskbar's DEVICE.EXE: its
+    /// ModuleData log label, or "M" + its place (1-based) when it has none.</summary>
+    public static string ModuleTag(ModuleRuntime module, int index) =>
+        module != null && module.Data != null && !string.IsNullOrEmpty(module.Data.ModuleLogLabel)
+            ? module.Data.ModuleLogLabel
+            : "M" + (index + 1);
+
+    /// <summary>What a disarmed module says (the readout and DEVICE.EXE).</summary>
+    public string DisarmedText => disarmedText;
+
+    /// <summary>What a module that went off says (the readout and DEVICE.EXE).</summary>
+    public string FailedText => failedText;
+
     /// <summary>The readout line for <paramref name="module"/>, showing <paramref name="seconds"/>.
     /// Shows as written if the format is typed wrong.</summary>
     public string ModuleReadout(ModuleRuntime module, int index, float seconds)
     {
-        string name = module.Data != null && !string.IsNullOrEmpty(module.Data.ModuleLogLabel)
-            ? module.Data.ModuleLogLabel
-            : "M" + (index + 1);
+        string name = ModuleTag(module, index);
 
         string status = module.Status == ModuleStatus.Resolved ? disarmedText
                       : module.Status == ModuleStatus.Exploded ? failedText

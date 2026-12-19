@@ -59,6 +59,17 @@ public class SO_UIThemeConfig : ScriptableObject
     public Color AccentBgDeep;
     public Color AccentBorder;
 
+    [Header("Module timer (keep equal to PlayerCamera.mat _TimerWarningColor / _TimerCriticalColor)")]
+    [Tooltip("The module time with a quarter of it left: DEVICE.EXE on the Architect's taskbar.")]
+    public Color TimerWarning;
+    [Tooltip("The module time with a tenth of it left, or its last seconds: DEVICE.EXE on the taskbar.")]
+    public Color TimerCritical;
+
+    [Header("Architect's taskbar")]
+    [Tooltip("The face of a taskbar button that is up: a dark neutral grey, so the buttons, their " +
+             "labels and icons stand out from the red bar without going white.")]
+    public Color SurfaceButton;
+
     // -- Public API -------------------
 
     /// <summary>Returns the color of the requested role. Unknown roles fall back to TextPrimary.</summary>
@@ -86,6 +97,9 @@ public class SO_UIThemeConfig : ScriptableObject
         UIThemeRole.BevelLight     => BevelLight,
         UIThemeRole.BevelShadow    => BevelShadow,
         UIThemeRole.Outline        => Outline,
+        UIThemeRole.TimerWarning   => TimerWarning,
+        UIThemeRole.TimerCritical  => TimerCritical,
+        UIThemeRole.SurfaceButton  => SurfaceButton,
         _ => TextPrimary
     };
 
@@ -134,6 +148,10 @@ public class SO_UIThemeConfig : ScriptableObject
         AccentBgSubtle = HexToColor("#1A0808"); // selected row background
         AccentBgDeep   = HexToColor("#140606"); // BtnApply background
         AccentBorder   = HexToColor("#4B0C0C"); // BtnReset border
+
+        TimerWarning   = HexToColor("#FF9900"); // = PlayerCamera.mat _TimerWarningColor (1, 0.6, 0)
+        TimerCritical  = HexToColor("#CC1A1A"); // = PlayerCamera.mat _TimerCriticalColor
+        SurfaceButton  = HexToColor("#3A3A3A"); // taskbar button face
 
 #if UNITY_EDITOR
         UnityEditor.EditorUtility.SetDirty(this);
@@ -189,5 +207,8 @@ public enum UIThemeRole
     BevelLight,
     BevelShadow,
     Outline,
-    SurfaceTube
+    SurfaceTube,
+    TimerWarning,
+    TimerCritical,
+    SurfaceButton
 }

@@ -68,7 +68,7 @@ public class ItemSlotView : MonoBehaviour,IPointerEnterHandler, IPointerExitHand
 
     // What the row label is built from, so a mark can change without a full Setup.
     private int rowIndex;
-    private string tagLabel;
+    private float? retrievedClock;
 
     // The name text's theme applier, and the role the prefab gave it: the unread look.
     private UIThemeApplier nameTheme;
@@ -112,18 +112,18 @@ public class ItemSlotView : MonoBehaviour,IPointerEnterHandler, IPointerExitHand
 
     /// <summary>
     /// Configures the slot with an item, its row number and the click callback.
-    /// Called by InventoryView when refreshing the list.
+    /// Called by LedgerListView when refreshing the list.
     /// </summary>
     public void Setup(SO_InventoryItem item, int index, Action<SO_InventoryItem> clickCallback,
-                      bool isNew, bool isRead)
+                      bool isNew, bool isRead, float? retrievedAt = null)
     {
         Item = item;
+        retrievedClock = retrievedAt;
         onClicked = clickCallback;
 
         var visuals = categoryConfig.Get(item.Category);
 
         rowIndex = index;
-        tagLabel = visuals.TagLabel;
         SetMarks(isNew, isRead);
         iconImage.sprite = item.ItemIcon;
         iconBackground.color = visuals.BackgroundColor;
@@ -141,7 +141,7 @@ public class ItemSlotView : MonoBehaviour,IPointerEnterHandler, IPointerExitHand
     /// </summary>
     public void SetMarks(bool isNew, bool isRead)
     {
-        itemNameText.text = BuildRowLabel(Item, rowIndex, tagLabel, isNew);
+        itemNameText.text = BuildRowLabel(Item, rowIndex, isNew);
         SetTextRead(isRead);
         iconImage.color = isRead ? readIconColor : Color.white;
     }
@@ -290,19 +290,20 @@ public class ItemSlotView : MonoBehaviour,IPointerEnterHandler, IPointerExitHand
     }
 
     /// <summary>
-    /// Builds the directory-listing row: "03 MECHANICAL_CORE ......[CMP]".
-    /// Depends on the monospaced font — see InventoryTextFormat.
+    /// Builds the ledger row: "03 MECHANICAL_CORE ...... RETRIEVED 02:14", with NEW in place of
+    /// RETRIEVED (in its color) until the player selects it. The group header already says the
+    /// category. Depends on the monospaced font — see InventoryTextFormat.
     /// </summary>
-    private string BuildRowLabel(SO_InventoryItem item, int index, string tag, bool isNew)
+    private string BuildRowLabel(SO_InventoryItem item, int index, bool isNew)
     {
         string left  = index.ToString("00") + " " + InventoryTextFormat.MachineName(item.ItemName);
-        string right = "[" + tag + "]";
-        if (!isNew) return InventoryTextFormat.DotLeader(left, right, rowCharWidth);
+        string right = LedgerText.Status(true, isNew, retrievedClock);
+        string row = InventoryTextFormat.DotLeader(left, right, rowCharWidth);
+        if (!isNew) return row;
 
-        // "NEW [CMP]": padded as plain text so the columns line up, then the tag is colored. The
-        // item name can contain "NEW", so only the one right before the category tag is touched.
-        string row = InventoryTextFormat.DotLeader(left, NewTag + " " + right, rowCharWidth);
-        int at = row.LastIndexOf(NewTag + " " + right, StringComparison.Ordinal);
+        // Padded as plain text so the columns line up, then the word is colored. The item name can
+        // contain "NEW", so only the one in the status column is touched.
+        int at = row.LastIndexOf(right, StringComparison.Ordinal);
         if (at < 0) return row;
 
         return row.Substring(0, at) +

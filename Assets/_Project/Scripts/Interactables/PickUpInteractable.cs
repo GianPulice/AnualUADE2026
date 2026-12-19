@@ -51,6 +51,14 @@ public class PickupInteractable : BaseRangeInteractable, IPromptPresentation
     {
         base.Awake();
 
+        // A run loaded from a save: what was picked up before it is in the inventory (or used), not
+        // on the floor again. Zona 1 and Zona 2 share a scene, so a Zona 2 save reloads Zona 1's pickups.
+        if (itemToPick != null && LedgerModel.WasRetrievedBeforeLoad(itemToPick.ItemID))
+        {
+            Destroy(gameObject);
+            return;
+        }
+
         if (itemToPick == null)
         {
             Debug.LogWarning(

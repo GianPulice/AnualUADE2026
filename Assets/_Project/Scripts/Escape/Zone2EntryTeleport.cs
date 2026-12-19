@@ -26,7 +26,7 @@ using UnityEngine;
 /// the body and the camera, and a teleport under them leaves both in a state nothing undoes.
 ///
 /// The save point of the level it starts (<see cref="saveLevel"/>): arriving through the escape's end
-/// (never F6) empties the inventory and saves the run into its slot (<see cref="SaveGame.ReachLevel"/>),
+/// (never F6) saves the run into its slot, inventory and ledger included (<see cref="SaveGame.ReachLevel"/>),
 /// and a run loaded from that save starts with the player put here, on the same path.
 ///
 /// SETUP: on <c>Zona_2_Spawnpoint</c> (target empty = this transform), its blue arrow pointing where
@@ -45,10 +45,15 @@ public class Zone2EntryTeleport : MonoBehaviour
     [SerializeField] private bool continueAfterEscape = true;
 
     [Header("Save")]
-    [Tooltip("The level this entry starts. Arriving through the escape's end empties the inventory and " +
-             "saves the run into its slot; loading that save puts the player here. Empty = no save and " +
-             "no inventory clear (the old behaviour).")]
+    [Tooltip("The level this entry starts. Arriving through the escape's end saves the run into its " +
+             "slot (the inventory travels with the player); loading that save puts the player here. " +
+             "Empty = no save.")]
     [SerializeField] private SO_SaveLevel saveLevel;
+
+    [Header("Ledger")]
+    [Tooltip("The zone this entry leads to: LEDGER.EXE discovers it when the player is put here " +
+             "(escape's end, a loaded run or F6). The zone's own ZoneEntryTrigger covers any other way in.")]
+    [SerializeField] private SO_ZoneDefinition destinationZone;
 
     // How long a loaded run waits for the player to register before giving up on the spawn.
     private const float LoadSpawnTimeoutSeconds = 10f;
@@ -123,7 +128,12 @@ public class Zone2EntryTeleport : MonoBehaviour
     /// look camera behind them at the rig's resting height, snapped rather than swung across the map.
     /// </summary>
     /// <returns>false when there is no player, or it is hidden or being captured (logged).</returns>
-    public bool TeleportNow() => TeleportPlayer(Target, this);
+    public bool TeleportNow()
+    {
+        if (!TeleportPlayer(Target, this)) return false;
+        LedgerModel.Discover(destinationZone);
+        return true;
+    }
 
     /// <summary>
     /// The teleport itself, for any destination: the same refusals, body move and camera cut as

@@ -1,0 +1,133 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ecf46f39040bbdd438dc9892312a6d2f, type: 3}
+  m_Name: SO_ConsoleCommentBank
+  m_EditorClassIdentifier: Assembly-CSharp::SO_ConsoleCommentBank
+  entries:
+  - trigger: 0
+    matchId: 
+    priority: 0
+    comments:
+    - took it. right on time.
+    - there it is. it was always there.
+    - another toy for the collection. cute.
+    - pockets full, head empty.
+    - he picks up everything. like a magpie.
+  - trigger: 1
+    matchId: 
+    priority: 1
+    comments:
+    - finally. i was getting bored.
+    - not bad. for a rat.
+  - trigger: 2
+    matchId: 
+    priority: 1
+    comments:
+    - tick tock.
+    - let's see how long he lasts.
+  - trigger: 3
+    matchId: 
+    priority: 1
+    comments:
+    - oops.
+    - that one's going to leave a mark.
+  - trigger: 4
+    matchId: 
+    priority: 1
+    comments:
+    - lucky.
+    - fine. one less toy.
+  - trigger: 5
+    matchId: 
+    priority: 1
+    comments:
+    - run.
+    - run, rabbit.
+  - trigger: 6
+    matchId: 
+    priority: 0
+    comments:
+    - he got away. this time.
+    - boring.
+  - trigger: 7
+    matchId: 
+    priority: 0
+    comments:
+    - hiding. adorable.
+    - i can still see you.
+  - trigger: 8
+    matchId: 
+    priority: 1
+    comments:
+    - hahaha. again.
+    - back to the start, stupid.
+  - trigger: 9
+    matchId: 
+    priority: 0
+    comments:
+    - wrong way.
+    - he'll find nothing here. probably.
+  - trigger: 10
+    matchId: 
+    priority: 0
+    comments:
+    - he stopped. does he know i'm here?
+    - thinking hurts, doesn't it?
+  - trigger: 11
+    matchId: 
+    priority: 0
+    comments:
+    - coffee's cold again.
+    - i should have bet on the other one.
+    - camera 3 is flickering. whatever.
+  - trigger: 12
+    matchId: 
+    priority: 1
+    comments:
+    - ha. ten minutes walking in circles.
+    - hahaha. look at him go.
+  - trigger: 13
+    matchId: 
+    priority: 1
+    comments:
+    - three minutes. how can he be so stupid.
+    - this is my favourite part.
+  - trigger: 14
+    matchId:
+    priority: 1
+    comments:
+    - a key. as if doors were the problem.
+    - he thinks keys mean freedom. adorable.
+    - i left that one there for him. he's so proud.
+    - keys. how quaint. the locks are mine too.
+    - go on, open something. i dare you.
+    - hahaha. he's shaking. it's just a key.
+    - one more key. one more door. one more room.
+  - trigger: 15
+    matchId:
+    priority: 1
+    comments:
+    - hahaha. gravity 1, him 0.
+    - did that hurt? do it again.
+    - he jumped. on purpose. i think.
+    - hahaha. replay. replay. replay.
+    - that sound. i'm keeping that sound.
+    - nice landing. the floor liked it.
+    - the stairs were right there, idiot.
+  gapSeconds: {x: 25, y: 35}
+  repeatChance: 0.15
+  ambientSeconds: {x: 90, y: 180}
+  idleSeconds: 45
+  wanderingSeconds: 600
+  fallCommentMeters: 1.5
+  timerLowSeconds: 180
+  charsPerLine: 54

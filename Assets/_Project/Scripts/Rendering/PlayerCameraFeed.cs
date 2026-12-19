@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Unity.Cinemachine;
 using UnityEngine;
@@ -109,6 +110,15 @@ public class PlayerCameraFeed : MonoBehaviour
     private static readonly int BannerId = Shader.PropertyToID("_PlayerFeedBanner");
     private static readonly int RecBlinkId = Shader.PropertyToID("_PlayerFeedRecBlink");
     private static readonly int BootLogId = Shader.PropertyToID("_PlayerFeedBootLog");
+    private static readonly int ReadoutDockId = Shader.PropertyToID("_PlayerFeedReadoutDock");
+
+    /// <summary>
+    /// A module's start has played out and its readout has landed on the taskbar's DEVICE.EXE button
+    /// (<see cref="TaskbarDock"/>): from here the button shows the countdown and the feed's line stays
+    /// empty, so the time is never on screen twice. Not raised when there is no button: the readout
+    /// then stays in its corner, as before the taskbar.
+    /// </summary>
+    public static event Action<ModuleRuntime> OnReadoutDocked;
 
     // Cameras that are the player's own view without being the player's rig: a LookDownTrigger's
     // shot. They keep the feed on the air; any other camera takes it off (see FindLive).
@@ -119,6 +129,7 @@ public class PlayerCameraFeed : MonoBehaviour
     {
         LensFovOffset = 0f;
         playerViewShots.Clear();
+        OnReadoutDocked = null;
     }
 
     /// <summary>
@@ -226,6 +237,14 @@ public class PlayerCameraFeed : MonoBehaviour
     private int readoutIdentity = int.MinValue;
     private int readoutKey = int.MinValue;
 
+    // The module's readout has been handed to the taskbar's DEVICE.EXE: the feed's line stays empty
+    // until the next module starts.
+    private bool readoutHandedOff;
+
+    // A module starting while the inventory is open holds its start until the inventory closes:
+    // the window would cover the banner and the count-up in the middle of the picture.
+    private bool inventoryOpen;
+
     // Readout identity of the empty readout; a module's is its index and status.
     private const int IdleIdentity = -1;
 
@@ -248,6 +267,7 @@ public class PlayerCameraFeed : MonoBehaviour
         NemesisEvents.OnProximityChanged += HandleNemesisProximity;
         NemesisEvents.OnChaseStarted += HandleChaseStarted;
         NemesisEvents.OnChaseEnded += HandleChaseEnded;
+        InventoryEvents.OnInventoryToggled += HandleInventoryToggled;
     }
 
     private void OnDestroy()
@@ -256,7 +276,10 @@ public class PlayerCameraFeed : MonoBehaviour
         NemesisEvents.OnProximityChanged -= HandleNemesisProximity;
         NemesisEvents.OnChaseStarted -= HandleChaseStarted;
         NemesisEvents.OnChaseEnded -= HandleChaseEnded;
+        InventoryEvents.OnInventoryToggled -= HandleInventoryToggled;
     }
+
+    private void HandleInventoryToggled(bool open) => inventoryOpen = open;
 
     // The Nemesis closing in disturbs the feed: 0 = at or beyond its proximity radius, 1 = on
     // top of the player. Already interpolated by NemesisTelemetry, so it is used as it comes.
@@ -392,6 +415,8 @@ public class PlayerCameraFeed : MonoBehaviour
         Shader.SetGlobalVector(ReadoutId, new Vector4(readoutTravel, readoutTargetLength, readoutStage,
                                                        readoutBlinkPhase));
         Shader.SetGlobalVector(ReadoutTimeId, new Vector4(readoutTimeStart, readoutTimeLength, 0f, 0f));
+        Vector2 dock = TaskbarDock.DevicePoint;
+        Shader.SetGlobalVector(ReadoutDockId, TaskbarDock.HasDevice ? new Vector4(dock.x, dock.y, 1f, 0f) : Vector4.zero);
         Shader.SetGlobalVector(BannerId, new Vector4(bannerSweep.x, bannerSweep.y, bannerLength,
                                                       config.BannerBlinkHz));
         Shader.SetGlobalFloat(RecBlinkId, config.RecBlinkHz);
@@ -902,6 +927,9 @@ public class PlayerCameraFeed : MonoBehaviour
         string text;
         bool showsModule = TryModuleReadout(now, out identity, out text);
 
+        // Handed to the taskbar: the countdown is on DEVICE.EXE, never on the picture as well.
+        if (readoutHandedOff) showsModule = false;
+
         // The banner owns the screen until it has swept out; the readout types in after it.
         if (intro == Intro.Banner && now - introStart >= config.BannerSeconds) intro = Intro.Middle;
         if (showsModule && intro == Intro.Banner) showsModule = false;
@@ -934,7 +962,17 @@ public class PlayerCameraFeed : MonoBehaviour
         }
 
         float travelled = Mathf.Clamp01((now - introStart) / config.TravelSeconds);
-        if (intro == Intro.Travel && travelled >= 1f) intro = Intro.Docked;
+        if (intro == Intro.Travel && travelled >= 1f)
+        {
+            intro = Intro.Docked;
+
+            // Landed on the taskbar's DEVICE.EXE: the button takes the countdown from here.
+            if (TaskbarDock.HasDevice && focusModule != null)
+            {
+                readoutHandedOff = true;
+                OnReadoutDocked?.Invoke(focusModule);
+            }
+        }
 
         readoutTravel = intro == Intro.Docked ? 1f
                       : intro == Intro.Travel ? travelled * travelled * (3f - 2f * travelled)
@@ -978,18 +1016,34 @@ public class PlayerCameraFeed : MonoBehaviour
         if (modules == null || modules.Count == 0) return false;
 
         // A new session rebuilt the modules: back to idle.
-        if (focusModule != null && IndexOf(modules, focusModule) < 0) focusModule = lastActive = null;
+        if (focusModule != null && IndexOf(modules, focusModule) < 0)
+        {
+            focusModule = lastActive = null;
+            readoutHandedOff = false;
+        }
 
         ModuleRuntime active = manager.GetActiveModule();
+        bool startHeld = false;
         if (active != null && active != lastActive)
         {
-            focusModule = active;
-            countUpPending = true;
-            countUpStart = -1f;
-            intro = Intro.Banner;
-            introStart = now;
+            // With the inventory open the start waits: lastActive is left behind, so this comes
+            // round again every frame and the start plays out once the window is gone. Meanwhile
+            // the line goes on showing what it showed (nothing, once handed to the taskbar).
+            if (inventoryOpen)
+            {
+                startHeld = true;
+            }
+            else
+            {
+                focusModule = active;
+                countUpPending = true;
+                countUpStart = -1f;
+                intro = Intro.Banner;
+                introStart = now;
+                readoutHandedOff = false;
+            }
         }
-        lastActive = active;
+        if (!startHeld) lastActive = active;
 
         if (focusModule == null) return false;
 

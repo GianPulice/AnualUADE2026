@@ -3,8 +3,8 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
-/// Leaves the level for the next one: empties the inventory and asks the ScreenManager for the
-/// next scene group. Everything about it — where it goes, when, and whether a puzzle has to be
+/// Leaves the level for the next one: asks the ScreenManager for the next scene group. The inventory
+/// goes with the player (LEDGER.EXE folds the earlier zones). Everything about it — where it goes, when, and whether a puzzle has to be
 /// solved first — is in its <see cref="SO_LevelTransition"/>.
 ///
 /// Three ways in (the asset's Trigger):
@@ -105,9 +105,6 @@ public class LevelTransition : MonoBehaviour
             started = false;
             return;
         }
-
-        if (transition.ClearInventory && InventoryManager.Exists)
-            InventoryManager.Instance.ClearAll();
 
         Debug.Log($"[{nameof(LevelTransition)}] Leaving for '{transition.NextGroupLabel}'.", this);
         screenChannel.RaisePushScreen(transition.NextGroupLabel);

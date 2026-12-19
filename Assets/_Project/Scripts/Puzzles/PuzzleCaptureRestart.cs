@@ -36,6 +36,9 @@ public static class PuzzleCaptureRestart
 
     /// <summary>One puzzle was restarted by a capture, with its id. Raised once state and objects
     /// are back at the start: the reward box locks again and the gates it opened close.</summary>
+    /// <summary>A puzzle's reward the capture took out of the inventory (the ledger puts it back to AWAITING).</summary>
+    public static event Action<SO_InventoryItem> RewardLost;
+
     public static event Action<string> Restarted;
 
     /// <summary>A capture restarted this many puzzles (at least one). Raised once per capture,
@@ -48,6 +51,7 @@ public static class PuzzleCaptureRestart
         Puzzles.Clear();
         Pending.Clear();
         Restarted = null;
+        RewardLost = null;
         CaptureRestartedPuzzles = null;
     }
 
@@ -101,6 +105,7 @@ public static class PuzzleCaptureRestart
         foreach ((IPuzzleRestartable puzzle, SO_InventoryItem item) in carried)
         {
             inventory.DiscardItem(item);
+            RewardLost?.Invoke(item);
 
             puzzle.ResetState();
             puzzle.ResetObjects();

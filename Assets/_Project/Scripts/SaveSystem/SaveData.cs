@@ -18,7 +18,7 @@ public class SaveData
 {
     /// <summary>Bumped when the format changes in a way older code cannot read. Files from a newer
     /// version are refused rather than half-read.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     public int version = CurrentVersion;
     public int slotIndex;
@@ -46,6 +46,27 @@ public class SaveData
 
     public List<SavedModule> modules = new List<SavedModule>();
     public SavedPuzzleState puzzles = new SavedPuzzleState();
+
+    /// <summary>The <see cref="SO_InventoryItem.ItemID"/>s carried when the save was written (v2;
+    /// empty in v1 files, which always started a level with nothing).</summary>
+    public List<string> carriedItems = new List<string>();
+
+    /// <summary>LEDGER.EXE: zones reached (<see cref="SO_ZoneDefinition.ZoneId"/>), v2.</summary>
+    public List<string> discoveredZones = new List<string>();
+
+    /// <summary>LEDGER.EXE: items retrieved and when, v2.</summary>
+    public List<SavedRetrieved> retrieved = new List<SavedRetrieved>();
+
+    /// <summary>The Architect's clock when saved (seconds of the day), v2; 0 in v1 files = starts at 02:00.</summary>
+    public float clockSeconds;
+}
+
+/// <summary>An item the ledger counts as retrieved, with the Architect's clock time (seconds of the day).</summary>
+[Serializable]
+public class SavedRetrieved
+{
+    public string itemId = string.Empty;
+    public float clockSeconds;
 }
 
 [Serializable]

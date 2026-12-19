@@ -8,7 +8,10 @@ using UnityEngine;
 /// Makes a Cinemachine shot read as a security camera: while the shot is live, the frame goes
 /// through <c>SecurityCamera.mat</c> (drawn by <see cref="SecurityFeedRendererFeature"/> on
 /// PC_Renderer) with this camera's label, a blinking REC and a running clock (the date too, with
-/// <see cref="showDate"/>) burnt into the corners. On the escape: Cam_Slam and Cam_4_Gate.
+/// <see cref="showDate"/>) burnt into the corners. In Play the clock is the Architect's
+/// (<see cref="TaskbarClock.NowSeconds"/>), so it reads the same as the taskbar's. On the escape:
+/// Cam_Slam and Cam_4_Gate; in Zona 2, Cam_5_Porton (the Nemesis's entrance). While one is on the
+/// air the taskbar's FEED button carries its <see cref="TaskbarName"/> (<see cref="FeedTaskButton"/>).
 ///
 /// Nothing has to call it. Every frame it renders a game camera, the renderer feature asks whether
 /// that camera's brain has one of these on the air (<see cref="FindLive"/>), so the look comes and
@@ -35,9 +38,14 @@ public class SecurityCameraFeed : MonoBehaviour
     [Tooltip("La fecha de abajo a la izquierda, tal cual. Vacío = la de hoy (dd-MM-yyyy).")]
     [SerializeField] private string date = "";
 
-    [Tooltip("La hora del reloj al cargar la escena (HH:mm:ss). Después corre con el juego, así dos " +
-             "cámaras de la misma partida marcan horas que cierran entre sí.")]
+    [Tooltip("Solo para la vista previa fuera de Play (HH:mm:ss). En Play la hora es la del reloj " +
+             "de la barra de tareas del Arquitecto (TaskbarClock), así todas las cámaras y la barra " +
+             "marcan la misma hora.")]
     [SerializeField] private string clockStart = "03:12:00";
+
+    [Tooltip("El nombre del botón FEED de la barra de tareas mientras esta cámara está al aire, " +
+             "p. ej. FEED_1_12. Vacío = el botón sigue con el suyo (FEED_03).")]
+    [SerializeField] private string taskbarName = "";
 
     [Tooltip("Muestra este feed en el Game view fuera de Play, para ajustar SecurityCamera.mat. En " +
              "Play no hace nada: ahí manda qué cámara está al aire.")]
@@ -59,6 +67,14 @@ public class SecurityCameraFeed : MonoBehaviour
     private int clockLength;
     private int lastShownFrame = int.MinValue;
     private float liveSince;
+
+    /// <summary>The FEED button's name while this camera is on the air; empty = the button keeps its own.</summary>
+    public string TaskbarName => taskbarName;
+
+    /// <summary>The security feed on the air on the main camera now, or null (the player's own camera).
+    /// Play only.</summary>
+    public static SecurityCameraFeed OnAir =>
+        Application.isPlaying && Feeds.Count > 0 ? FindLive(Camera.main) : null;
 
     private void OnEnable()
     {
@@ -121,7 +137,7 @@ public class SecurityCameraFeed : MonoBehaviour
             lastShownFrame = frame;
         }
 
-        int second = Mathf.FloorToInt(clockStartSeconds + (playing ? Time.timeSinceLevelLoad : now));
+        int second = Mathf.FloorToInt(playing ? TaskbarClock.NowSeconds : clockStartSeconds + now);
         if (second != textSecond || textOwner != this)
         {
             WriteText(second);

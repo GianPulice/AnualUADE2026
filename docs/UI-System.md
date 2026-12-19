@@ -413,6 +413,7 @@ La escalera vive en los prefabs; ninguna escena la pisa:
 | 0 | CanvasMainMenu, CanvasSaveSlots |
 | 1 | Inventory Canvas, HUDCanvas |
 | 3 | CanvasResult, CanvasWin |
+| 5 | `HUDCanvas` › `Taskbar` (Canvas anidado con `overrideSorting`: la barra del Arquitecto queda encima del inventario). Queda también encima de Result/Win, pero esos abren un modal y la barra se esconde con su `ModalVisibilityGate` (sólo ignora `Inventory` y `StabilizationCheck`) |
 | 50 | SequencePanelCanvas, SkillCheckCanvas |
 | 60 | DocumentReaderCanvas |
 | **70** | **CanvasPause** |
@@ -439,6 +440,67 @@ Dos reglas que la escalera codifica y que conviene no romper:
 
 `CanvasCRTPresenter` copia el `sortingOrder` del canvas al canvas overlay donde dibuja el tubo, así
 que la escalera vale igual para las pantallas que pasan por CRT.
+
+### 7.8 La barra de tareas del Arquitecto (`HUDCanvas` › `Taskbar`)
+
+El HUD se lee como la pantalla del Arquitecto, que mira al jugador. Abajo hay una barra Win95 de 52 u
+(stretch, alto fijo) con sus apps:
+
+- **FEED_03**: la cámara. Está hundida mientras no haya otra app al frente.
+- **LEDGER.EXE**: el inventario. Se hunde con `OnInventoryToggled(true)`; con `OnItemAdded` titila y
+  queda con un `+` grande (sin contador) hasta la próxima apertura. La ventana sale del botón
+  (`LedgerWindowOrigin`) y vuelve ahí al cerrar.
+- **DEVICE.EXE**: el timer del módulo (`M1 14:35`, `--:--`, `DISARMED` / `FAILED`). Lo que se pone
+  ámbar y rojo es el TEXTO del tiempo, con las etapas y el parpadeo del readout del feed; el botón no
+  cambia de color.
+- Los botones levantados son gris oscuro (`SurfaceButton`, #3A3A3A) con texto blanco; el hundido,
+  `SurfacePanel`. Con el inventario abierto no muestra el valor, porque
+  lo muestra la banda del inventario.
+- **CONSOLE**: los comentarios escritos del Arquitecto. Titila mientras tipea y queda hundido con la
+  ventanita abierta (`ConsoleTaskButton`).
+
+A la derecha está el tray con `[TAB] LEDGER` y el reloj diegético (`TaskbarClock`, arranca a las 02:00).
+
+- **Siempre visible durante el nivel**, también en cinemáticas, cámaras de seguridad y captura. Se
+  esconde sólo bajo modales que no sean `Inventory` / `StabilizationCheck`.
+- **No es clickeable**: el Canvas anidado no tiene `GraphicRaycaster` y todo va con
+  `raycastTarget = false`.
+- **El timer vive en DEVICE.EXE.** La intro del módulo sigue en el feed (banner y cuenta en el medio),
+  viaja hacia el botón (`TaskbarDock`) y al aterrizar el feed dispara `PlayerCameraFeed.OnReadoutDocked`
+  y deja vacía su línea. Si el inventario está abierto, la intro espera a que se cierre.
+- Scripts en `Scripts/UI/HUD/Taskbar/`: `TaskbarButtonView` (presentación), `FeedTaskButton`,
+  `LedgerTaskButton`, `DeviceTaskButton`, `TaskbarClock`, `TaskbarDock`. Los textos y el titileo son
+  lógica pura con tests (`Scripts/Utils/TaskbarText.cs`, `TaskbarFlash.cs`).
+- El borde inferior del `Inventory Canvas` › `LAYOUT` sube 52 u para que la barra no lo tape.
+
+**La consola del Arquitecto** (`Taskbar` › `Console`). Son notas que él escribe por su cuenta, para
+divertirse; el jugador no la controla.
+- `ConsoleCommentDirector` escucha el juego y elige el texto en `SO_ConsoleCommentBank`
+  (`ScriptableObjects/Architect/`). Lo que escucha: objeto agarrado, puzzle resuelto, módulo arrancado /
+  desarmado / explotado, persecución, esconderse, captura, cambio de área, quieto, 10 min dando vueltas
+  sin resolver nada (`Wandering`), 3 min de módulo (`TimerLow`) y, cada tanto, nada (`Ambient`).
+- `KeyPicked`: agarró una llave (categoría `Key`); si el banco no tiene comentario para llaves usa el de
+  `ItemPicked`. `HighFall`: cayó al menos `fallCommentMeters` (1.5 m, en el banco) en una caída real
+  (`PlayerEvents.OnLanded`, con los metros; el knockdown sigue siendo desde 2 m). Las dos entradas son
+  `Important`: si llegan dentro del hueco entre comentarios esperan en vez de descartarse.
+- Lo publica con `ConsoleEvents.OnCommentPosted`, con la hora de `TaskbarClock.Now`.
+- Ritmo (`ConsoleQueue`): un intervalo al azar de 25 a 35 s entre comentarios; los opcionales que caen
+  adentro se descartan y los importantes esperan. Puede escribir mientras habla la voz. Bajo un modal
+  que no sea el inventario o el chequeo de estabilización espera, y tampoco escribe desde la captura
+  hasta que vuelve la imagen. Por iniciativa propia (`Ambient`) escribe cada 90 a 180 s sin otro
+  comentario (`ambientSeconds`, aparte del intervalo mínimo). `Wandering` cuenta tiempo de juego desde
+  el último puzzle resuelto, camine o no; `Wandering`, `Idle` y `TimerLow` se marcan como dichos solo si
+  el comentario entró a la cola.
+- `ConsolePopupView`: la ventanita sale del botón, tipea el comentario, lo deja 2.5 s y se cierra.
+  Muestra **3 líneas como máximo**: el comentario nuevo primero y el anterior, apagado, en lo que sobra.
+  Una captura la cierra al instante. No toma raycasts.
+- Mientras está abierta, `SubtitleLiftForConsole` (en `ArchitectSubtitle`) sube los subtítulos por encima.
+- `ConsoleLog` guarda todo lo escrito en la run (para el pie del LEDGER).
+- **Cómo agregar comentarios:** en `SO_ConsoleCommentBank`, elegir el disparador y escribir el texto
+  plano, sin hora, sin `>` y sin saltos. Opcional: `matchId` para un objeto, puzzle o área puntual (gana
+  sobre el general). Si un texto no entra en 3 líneas, el Inspector avisa en la consola de Unity.
+  `repeatChance` (15 %) es la chance de que salga de nuevo el último que se mostró (uno que la cola
+  descartó no cuenta como usado).
 
 ---
 
@@ -599,6 +661,13 @@ Si apretás ESC dos veces muy rápido (en los 300ms del fade out), el segundo ES
 | `UIStateManager.OnModalPushed/Popped` | se abre/cierra un modal | ModalVisibilityGate, InteractionPromptView, CameraInputBlocker, ArchitectSubtitleView, InputHintView (sólo Popped) |
 | `HidingEvents.OnEntered/OnExited` | el player entra/sale de un escondite | HidingOverlayView |
 | `HUDMessageEvents.OnAlert` | `ShowAlert`: las líneas del Arquitecto con `alert`, y `SafeZoneAlert` al entrar al Hub | HUDAlertView |
+| `ConsoleEvents.OnCommentPosted` | `ConsoleCommentDirector` escribe un comentario | ConsolePopupView, ConsoleLog |
+| `LedgerEvents.OnZoneDiscovered` | `LedgerModel.Discover`: una zona nueva (su id) | — |
+| `LedgerEvents.OnLedgerChanged` | `LedgerModel`: zona, objeto agarrado o perdido | — |
+| `PuzzleCaptureRestart.RewardLost` | Una captura se lleva la recompensa de un puzzle | LedgerModel (vuelve a AWAITING) |
+| `CameraAreaZone.OnCurrentLabelChanged` | cambia el área en la que está el jugador | ConsoleCommentDirector |
+| `PlayerCameraFeed.OnReadoutDocked` | la intro de un módulo aterrizó en el botón DEVICE.EXE de la barra (sólo si hay barra) | DeviceTaskButton |
+| `InventoryEvents.OnInventoryToggled` | `InventoryManagerUI` abre / cierra | FeedTaskButton, LedgerTaskButton, DeviceTaskButton, PlayerCameraFeed (la intro del módulo espera al cierre) |
 
 **Presenters de resultado.** `GameResultManager.ReportWin` y `ReportGameOver` marcan el resultado
 como reportado y, si hay un presenter registrado (`WinPresenter` / `GameOverPresenter`), le dejan

@@ -45,8 +45,8 @@ Material:
     - _ChromaticAberrationOffset: 0.0025
     - _ChromaticAberrationPixels: 0
     - _ClampWarpEdges: 1
-    - _DitherLevels: 7
-    - _DitherStrength: 0.6
+    - _DitherLevels: 8
+    - _DitherStrength: 0.4
     - _EnableChromaticAberration: 1
     - _EnableDither: 1
     - _EnableEffect: 1
@@ -55,7 +55,7 @@ Material:
     - _PixelSize: 512
     - _ScanlineCount: 256
     - _ScanlineIntensity: 0.6
-    - _Softness: 0
+    - _Softness: 0.7
     - _Speed: 1
     - _WarpIntensity: 0.00066
     - _WarpScale: 20

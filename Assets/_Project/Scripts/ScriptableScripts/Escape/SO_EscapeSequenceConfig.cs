@@ -383,6 +383,15 @@ public class SO_EscapeSequenceConfig : ScriptableObject
     [Tooltip("Segundos desde que el Nemesis le pega al portón hasta la pantalla de victoria.")]
     [SerializeField, Min(0f)] private float endingHoldSeconds = 2.5f;
 
+    [Tooltip("El golpe del Nemesis contra el portón caído: el mismo de cuando tira el portón en " +
+             "Zona 2 (SO_NemesisGateEntranceConfig → Blow Clip). Vacío = el golpe sin sonido.")]
+    [SerializeField] private AudioClip endingStrikeClip;
+
+    [Tooltip("Segundos desde que arranca el golpe hasta que pega (suena y sacude la cámara).")]
+    [SerializeField, Min(0f)] private float endingStrikeImpactDelay = 0.4f;
+
+    [SerializeField, Range(0f, 1f)] private float endingStrikeVolume = 1f;
+
     // ── Nemesis (Paso 6) ────────────────────────────────────────────────────
     [Header("Nemesis: ritmo de la persecución (Paso 6) — A DEFINIR EN TESTEO")]
     // El ritmo se mide CONTRA el sprint del jugador, no en m/s fijos: 1.0 = va exactamente a tu
@@ -541,6 +550,9 @@ public class SO_EscapeSequenceConfig : ScriptableObject
     public float GateShakeSeconds => gateShakeSeconds;
     public float EndingAttackDelay => endingAttackDelay;
     public float EndingHoldSeconds => endingHoldSeconds;
+    public AudioClip EndingStrikeClip => endingStrikeClip;
+    public float EndingStrikeImpactDelay => endingStrikeImpactDelay;
+    public float EndingStrikeVolume => endingStrikeVolume;
 
     public float PaceNear => paceNear;
     public float PaceFar => paceFar;

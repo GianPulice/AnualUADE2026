@@ -75,6 +75,22 @@ public class InventoryTabPanelAnimator : MonoBehaviour
              "restores from its taskbar button. Leave empty to grow in place from the pivot.")]
     [SerializeField] private RectTransform originRect;
 
+    [Header("Window style (optional)")]
+    [Tooltip("On: opens and closes like a program window restoring from its taskbar button. The whole " +
+             "panel, content and all, grows out of the LEDGER.EXE button (LedgerWindowOrigin): the point " +
+             "of its bottom edge right above the button rides from the button to its place, and the " +
+             "window shrinks back into the button on close. Off: the tab growth below.")]
+    [SerializeField] private bool opensFromTaskbar;
+
+    [Tooltip("Seconds the window takes to grow out of the tray.")]
+    [SerializeField, Min(0.01f)] private float windowOpenSeconds = 0.22f;
+
+    [Tooltip("Seconds it takes to shrink back into the tray.")]
+    [SerializeField, Min(0.01f)] private float windowCloseSeconds = 0.16f;
+
+    [SerializeField] private LeanTweenType windowOpenEase = LeanTweenType.easeOutCubic;
+    [SerializeField] private LeanTweenType windowCloseEase = LeanTweenType.easeInCubic;
+
     [Header("Timing / Ease")]
     [SerializeField] private float openDuration  = UITweenDefaults.PanelOpenDuration;
     [SerializeField] private float closeDuration = UITweenDefaults.PanelCloseDuration;
@@ -139,6 +155,7 @@ public class InventoryTabPanelAnimator : MonoBehaviour
         if (startHidden && !IsOpen)
         {
             growT = 0f;
+            windowT = 0f;
             ApplyGrow(0f);
             if (contentGroup != null) contentGroup.alpha = 0f;
             SetContentInteractable(false);
@@ -146,6 +163,7 @@ public class InventoryTabPanelAnimator : MonoBehaviour
         else
         {
             growT = 1f;
+            windowT = 1f;
         }
     }
 
@@ -167,6 +185,12 @@ public class InventoryTabPanelAnimator : MonoBehaviour
         gameObject.SetActive(true); // in case it was deactivated (startHidden or a previous close)
         EnsureInitialized();
         KillTweens();
+
+        if (opensFromTaskbar)
+        {
+            OpenAsWindow();
+            return;
+        }
 
         // Resolved per open, not cached: the origin widget moves with the layout and with the
         // aspect ratio, and a stale origin sends the panel flying in from the wrong corner.
@@ -198,6 +222,12 @@ public class InventoryTabPanelAnimator : MonoBehaviour
         if (!gameObject.activeSelf) return; // already closed
         KillTweens();
 
+        if (opensFromTaskbar)
+        {
+            CloseAsWindow();
+            return;
+        }
+
         IsAnimating = true;
         SetContentInteractable(false);
         onCloseStarted?.Invoke();
@@ -217,6 +247,110 @@ public class InventoryTabPanelAnimator : MonoBehaviour
             .setEase(closeEase)
             .setIgnoreTimeScale(ignoreTimeScale)
             .setOnComplete(HandleCloseComplete);
+    }
+
+    // ── Window style ────────────────────────────────────────────────────────────
+
+    // Window progress (0 = shrunk into the button, 1 = in place); the point of the panel that rides
+    // from the button (panel-local, from the pivot, unscaled); and where the button is, as that
+    // point's position in anchoredPosition space. Resolved per open/close: the button moves with
+    // the aspect ratio.
+    private float windowT;
+    private Vector2 windowAnchor;
+    private Vector2 windowFrom;
+
+    private void OpenAsWindow()
+    {
+        IsOpen = true;
+        IsAnimating = true;
+        hasOrigin = false;
+        SetContentInteractable(false);
+        onOpenStarted?.Invoke();
+
+        // Seen whole while it grows: scaled on both axes nothing is squeezed, so no fade hides it.
+        if (contentGroup != null) contentGroup.alpha = 1f;
+        ResolveWindowOrigin();
+        ApplyWindow(windowT);
+
+        LeanTween.value(panelRect.gameObject, windowT, 1f, windowOpenSeconds)
+            .setOnUpdate(ApplyWindow)
+            .setEase(windowOpenEase)
+            .setIgnoreTimeScale(ignoreTimeScale)
+            .setOnComplete(() => { ApplyWindow(1f); HandleOpenComplete(); });
+    }
+
+    private void CloseAsWindow()
+    {
+        IsAnimating = true;
+        SetContentInteractable(false);
+        onCloseStarted?.Invoke();
+
+        ResolveWindowOrigin();
+        LeanTween.value(panelRect.gameObject, windowT, 0f, windowCloseSeconds)
+            .setOnUpdate(ApplyWindow)
+            .setEase(windowCloseEase)
+            .setIgnoreTimeScale(ignoreTimeScale)
+            .setOnComplete(HandleCloseComplete);
+    }
+
+    /// <summary>
+    /// The window at <paramref name="t"/>: scaled by t on both axes, its anchor point (see
+    /// <see cref="ResolveWindowOrigin"/>) on the straight line from the button to where that point
+    /// sits at full size. Worked out from that point, not the pivot, so it holds whatever pivot and
+    /// anchors the panel has (LAYOUT is a stretched rect: moving its pivot from code would move it).
+    /// </summary>
+    private void ApplyWindow(float t)
+    {
+        windowT = t;
+        growT = t;
+        float scale = Mathf.Max(t, 0.0001f);
+
+        Vector2 anchorOffset = Vector2.Scale(windowAnchor, (Vector2)baseScale);
+        Vector2 point = Vector2.Lerp(windowFrom, basePosition + anchorOffset, t);
+
+        panelRect.localScale = new Vector3(baseScale.x * scale, baseScale.y * scale, baseScale.z);
+        panelRect.anchoredPosition = point - anchorOffset * scale;
+    }
+
+    /// <summary>
+    /// Finds the LEDGER.EXE button (<see cref="TaskbarDock.LedgerOrigin"/>) in the panel's own space
+    /// and picks the point of the window that grows out of it: the bottom edge, right above the
+    /// button. Through SCREEN coordinates: the button is on the HUD's Overlay canvas, while this panel
+    /// is drawn by a camera of its own far below the world (CanvasCRTPresenter), so their world
+    /// positions do not line up. No button on screen: the window grows in place from its bottom centre.
+    /// </summary>
+    private void ResolveWindowOrigin()
+    {
+        Rect r = panelRect.rect;
+        windowAnchor = new Vector2(r.center.x, r.yMin);
+        windowFrom = basePosition + Vector2.Scale(windowAnchor, (Vector2)baseScale);
+
+        RectTransform button = TaskbarDock.LedgerOrigin;
+        if (button == null || !button.gameObject.activeInHierarchy || !(panelRect.parent is RectTransform parent))
+            return;
+
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(CanvasCamera(button),
+                                                                 button.TransformPoint(button.rect.center));
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, CanvasCamera(panelRect), out Vector2 local))
+            return;
+
+        // anchoredPosition and the pivot's local position differ by a constant (the anchor reference).
+        Vector2 offset = (Vector2)panelRect.localPosition - panelRect.anchoredPosition;
+        Vector2 buttonInAnchored = local - offset;
+
+        // The point of the bottom edge above the button, kept inside the window.
+        float x = Mathf.Clamp((buttonInAnchored.x - basePosition.x) / Mathf.Max(baseScale.x, 0.0001f), r.xMin, r.xMax);
+        windowAnchor = new Vector2(x, r.yMin);
+        windowFrom = buttonInAnchored;
+    }
+
+    /// <summary>The camera a rect's canvas is drawn with; null for Screen Space - Overlay.</summary>
+    private static Camera CanvasCamera(RectTransform rect)
+    {
+        Canvas canvas = rect.GetComponentInParent<Canvas>();
+        if (canvas == null) return null;
+        canvas = canvas.rootCanvas;
+        return canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
     }
 
     // ── Completion callbacks ─────────────────────────────────────────────────────
