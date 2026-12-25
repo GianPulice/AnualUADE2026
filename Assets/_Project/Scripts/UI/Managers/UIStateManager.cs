@@ -32,6 +32,18 @@ public class UIStateManager : Singleton<UIStateManager>, ISessionResettable
     public static event Action<IModalUI> OnModalPushed;
     public static event Action<IModalUI> OnModalPopped;
 
+    /// <summary>
+    /// Static event state survives leaving Play mode when domain reload is disabled, leaving
+    /// listeners from the previous run hooked to destroyed objects. Only this class's own events:
+    /// the instance belongs to the Singleton base.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        OnModalPushed = null;
+        OnModalPopped = null;
+    }
+
     [Header("Input")]
     [Tooltip("UI/Exit action of InputSystem_Actions (ESC). Fires RequestClose() on the top modal " +
              "whose CloseKey is Escape: the pause menu and Settings.")]

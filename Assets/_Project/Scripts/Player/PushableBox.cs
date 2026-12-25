@@ -414,13 +414,28 @@ public class PushableBox : BaseRangeInteractable
     // Registry first (cheap, correct), then tag lookup (safety net for scenes that do not wire
     // the registry). Kept separate from ResolvePlayer() because that one caches the found player
     // in the field, which we do not want during a per-frame CanInteract check.
+    //
+    // The tag lookup is a scene-wide search, and this runs every frame the box is looked at: its
+    // result is kept (rangeFallbackPlayer, dropped by Unity's null check when that object goes) and
+    // a miss is only searched again after TagLookupRetrySeconds, so an empty registry costs one
+    // search a second rather than one a frame.
+    private const float TagLookupRetrySeconds = 1f;
+    private Transform rangeFallbackPlayer;
+    private float nextTagLookupAt;
+
     private Vector3? ResolvePlayerPositionForRange()
     {
         Transform t = PlayerRegistry.CurrentTransform;
         if (t != null) return t.position;
 
-        GameObject tagged = GameObject.FindGameObjectWithTag(playerTag);
-        if (tagged != null) return tagged.transform.position;
+        if (rangeFallbackPlayer == null && Time.unscaledTime >= nextTagLookupAt)
+        {
+            nextTagLookupAt = Time.unscaledTime + TagLookupRetrySeconds;
+            GameObject tagged = GameObject.FindGameObjectWithTag(playerTag);
+            rangeFallbackPlayer = tagged != null ? tagged.transform : null;
+        }
+
+        if (rangeFallbackPlayer != null) return rangeFallbackPlayer.position;
 
         return null;
     }

@@ -281,8 +281,8 @@ El modo "Fullscreen" de Options aplica `FullScreenWindow`, igual que "Borderless
 Sin control en Options todavía:
 
 - Rebinding de teclas (`SettingsPanelControlsView` muestra labels estáticos).
-- `Settings_VHSGlitch`: la leen `GlitchController` y `UISignalStaticBurst`, pero ni `SettingsModel` ni
-  Options la tienen.
+- `Settings_VHSGlitch`: la lee `UISignalStaticBurst` (1 = prendido, default si falta), pero ni
+  `SettingsModel` ni Options la tienen. `GlitchController` se borró: no estaba en ninguna escena.
 - `Settings_AudioInBackground` y `Settings_LowFreqAmbience`: están en `SettingsModel` (con
   snapshot/revert) y tienen applier, pero ningún panel llama `SetAudioInBackground` /
   `SetLowFreqAmbience`, así que en la práctica quedan en su default.
@@ -363,7 +363,8 @@ descalibre el resto.
 1. A **1920x1080** el resultado tiene que ser **idéntico** al original. Si algo se movió aunque sea
    un pixel a la resolución de referencia, el anclaje está mal.
 2. En el resto de las resoluciones, **nada puede quedar fuera del canvas**. Probar contra las cinco
-   de `ScreenSettingsApplier.Resolutions` — 1920x1080, 2560x1440, 3840x2160, 1366x768 y 1280x720.
+   de referencia — 1920x1080, 2560x1440, 3840x2160, 1366x768 y 1280x720 (la lista del juego ahora
+   sale del monitor, `ScreenSettingsApplier.AvailableResolutions`, pero estas cinco siguen siendo las de prueba).
    Son todas 16:9, así que un fallo acá casi siempre es un anclaje en fracciones, no un problema de
    aspect ratio.
 
@@ -648,7 +649,7 @@ Si apretás ESC dos veces muy rápido (en los 300ms del fade out), el segundo ES
 |---|---|---|
 | `PauseManager.OnPauseStateChanged` | toggle de pausa | PauseManagerUI, AudioBackgroundApplier, ModuleManager |
 | `GameResultManager.OnGameResult` | ReportWin/ReportLoss/ReportGameOver (Win y GameOver pueden pasar antes por un presenter, ver abajo) | WinController, ResultScreenController, CaptureFadeView, SkillCheckController (+ audio del Nemesis y EscapeSequenceDirector) |
-| `SettingsModel.OnSettingsApplied` | Apply en Settings | los appliers de §6, GlitchController, UISignalStaticBurst |
+| `SettingsModel.OnSettingsApplied` | Apply en Settings | los appliers de §6, UISignalStaticBurst |
 | `NemesisEvents.OnChaseStarted/Ended` | Nemesis entra/sale de `{Chasing, Catch}` | PlayerCameraFeed, NemesisChaseMusic, NemesisTension |
 | `NemesisEvents.OnProximityChanged` | cada frame, distancia real al player | VignetteProximityView, PlayerCameraFeed (bloques corruptos y overlay corrupto que crecen con la cercanía, sólo en persecución) |
 | `NemesisEvents.OnStateChanged` | el Nemesis cambia de estado | NemesisAudio, NemesisChaseMusic |

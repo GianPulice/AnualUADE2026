@@ -32,15 +32,25 @@ public class VisionRangeController : MonoBehaviour
     /// Must match VISION_FOG_MAX_BEACONS in VisionFog_HLSL.shader.
     ///
     /// Sized for everything that can be lit at once, with room to spare: the Nemesis's two eyes,
-    /// the escape's three guide lamps and the six SP2 ceiling lamps make eleven. Slots go out in
-    /// registration order and the eyes re-register every time the Nemesis wakes, so a full array
-    /// drops the eyes first. Changing this needs an editor restart: a global array keeps the
-    /// length of its first upload for the whole session.
+    /// the escape's three guide lamps and the six SP2 ceiling lamps make eleven. With more than this
+    /// registered, the ones nearest the player get the slots (bypass zones and light volumes too).
+    /// Changing this needs an editor restart: a global array keeps the length of its first upload
+    /// for the whole session.
     /// </summary>
     public const int MaxBeacons = 16;
 
     /// <summary>Must match VISION_FOG_MAX_VOLUMES in VisionFog_HLSL.shader.</summary>
     public const int MaxLightVolumes = 16;
+
+    /// <summary>Light volumes sent on Low graphics: each one costs a 16-step ray march per pixel.</summary>
+    public const int LowQualityMaxLightVolumes = 8;
+
+    /// <summary>
+    /// Set by <see cref="GraphicsQualityApplier"/> on Low: the fog skips its scene blur (12 taps per
+    /// pixel; blur strength 0 takes the shader's uniform early-out, so VisionFog.mat is never
+    /// written) and only the <see cref="LowQualityMaxLightVolumes"/> nearest light volumes go out.
+    /// </summary>
+    public static bool LowQualityFog { get; set; }
 
     [Header("Default config")]
     [Tooltip("Preset applied when the player is not inside any LightZone. " +
@@ -121,6 +131,22 @@ public class VisionRangeController : MonoBehaviour
     private readonly Vector4[] _volumeAxis  = new Vector4[MaxLightVolumes]; // xyz = axis, w = cos(outer half-angle); < -1.5 => sphere
     private readonly Vector4[] _volumeColor = new Vector4[MaxLightVolumes]; // rgb = linear colour * strength, a = cos(inner half-angle)
 
+    // Registered entries that passed the cheap checks, with their distance to the player. Only
+    // sorted when there are more than the shader has slots for; reused, so nothing is allocated.
+    private struct Candidate
+    {
+        public int index;
+        public float distance;
+    }
+
+    private sealed class NearestFirst : IComparer<Candidate>
+    {
+        public int Compare(Candidate a, Candidate b) => a.distance.CompareTo(b.distance);
+    }
+
+    private static readonly NearestFirst s_nearestFirst = new NearestFirst();
+    private readonly List<Candidate> _candidates = new List<Candidate>(MaxBypassZones * 2);
+
     // Current values (interpolated frame by frame) and where they are heading.
     private VisionFogState _current;
     private VisionFogState _target;
@@ -136,6 +162,10 @@ public class VisionRangeController : MonoBehaviour
     private readonly Dictionary<Object, float> _visionScales = new Dictionary<Object, float>();
     private readonly List<Object> _deadScaleOwners = new List<Object>();
     private float _visionScale = 1f;
+
+    // Domain reload may be off: a Low left over from the last Play must not carry into this one.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => LowQualityFog = false;
 
     // ── Lifecycle ───────────────────────────────────────────────────────────
 
@@ -229,11 +259,13 @@ public class VisionRangeController : MonoBehaviour
         frame.visionStart *= _visionScale;
         frame.visionEnd *= _visionScale;
 
+        if (LowQualityFog) frame.blurStrength = 0f;
+
         Vector3 centre = _centreOverride != null ? _centreOverride.position : _player.position;
         frame.PushToShader(centre, lightPos);
-        PushBypassZones(frame);
+        PushBypassZones(frame, centre);
         PushBeacons(centre);
-        PushLightVolumes();
+        PushLightVolumes(centre);
     }
 
     // ── Public API for LightZones ───────────────────────────────────────────
@@ -421,7 +453,7 @@ public class VisionRangeController : MonoBehaviour
         Vector3 lightPos = _playerLight != null ? _playerLight.transform.position : previewPos;
 
         state.PushToShader(previewPos, lightPos);
-        PushBypassZones(state);
+        PushBypassZones(state, previewPos);
     }
 
     // ── Internals ───────────────────────────────────────────────────────────
@@ -443,13 +475,24 @@ public class VisionRangeController : MonoBehaviour
     /// because a zone carries more than fits in a float4: position + radius in the first,
     /// colour × intensity + clear amount in the second, index-matched.
     /// </summary>
-    private void PushBypassZones(in VisionFogState state)
+    /// <param name="origin">Where the fog is measured from: with more zones than slots, the ones
+    /// whose edge is nearest get them.</param>
+    private void PushBypassZones(in VisionFogState state, Vector3 origin)
     {
-        int count = 0;
-        for (int i = 0; i < s_bypassZones.Count && count < MaxBypassZones; i++)
+        _candidates.Clear();
+        for (int i = 0; i < s_bypassZones.Count; i++)
         {
             FogLightBypass zone = s_bypassZones[i];
             if (zone == null || !zone.isActiveAndEnabled || zone.radius <= 0f) continue;
+            float edge = Vector3.Distance(zone.WorldCenter, origin) - zone.radius;
+            _candidates.Add(new Candidate { index = i, distance = edge });
+        }
+        SortIfOverflowing(MaxBypassZones);
+
+        int count = 0;
+        for (int c = 0; c < _candidates.Count && count < MaxBypassZones; c++)
+        {
+            FogLightBypass zone = s_bypassZones[_candidates[c].index];
 
             zone.Resolve(state, out Color color, out float intensity, out float clear);
 
@@ -502,11 +545,20 @@ public class VisionRangeController : MonoBehaviour
     /// Cinemachine and the player does not.</param>
     private void PushBeacons(Vector3 viewerPosition)
     {
-        int count = 0;
-        for (int i = 0; i < s_beacons.Count && count < MaxBeacons; i++)
+        _candidates.Clear();
+        for (int i = 0; i < s_beacons.Count; i++)
         {
             FogBeacon beacon = s_beacons[i];
             if (beacon == null || !beacon.isActiveAndEnabled) continue;
+            float distance = (beacon.WorldCentre - viewerPosition).sqrMagnitude;
+            _candidates.Add(new Candidate { index = i, distance = distance });
+        }
+        SortIfOverflowing(MaxBeacons);
+
+        int count = 0;
+        for (int c = 0; c < _candidates.Count && count < MaxBeacons; c++)
+        {
+            FogBeacon beacon = s_beacons[_candidates[c].index];
             if (!beacon.Resolve(viewerPosition, out Color color, out float intensity, out float minPixels)) continue;
 
             Vector3 p = beacon.WorldCentre;
@@ -539,13 +591,25 @@ public class VisionRangeController : MonoBehaviour
     /// the unused tail is zeroed. The shader integrates each one along the view ray — see
     /// <see cref="FogLightVolume"/> for why that is not a bypass zone.
     /// </summary>
-    private void PushLightVolumes()
+    /// <param name="origin">With more volumes than slots, the ones nearest this point get them.</param>
+    private void PushLightVolumes(Vector3 origin)
     {
-        int count = 0;
-        for (int i = 0; i < s_volumes.Count && count < MaxLightVolumes; i++)
+        int max = LowQualityFog ? LowQualityMaxLightVolumes : MaxLightVolumes;
+
+        _candidates.Clear();
+        for (int i = 0; i < s_volumes.Count; i++)
         {
             FogLightVolume volume = s_volumes[i];
             if (volume == null || !volume.isActiveAndEnabled) continue;
+            float distance = (volume.transform.position - origin).sqrMagnitude;
+            _candidates.Add(new Candidate { index = i, distance = distance });
+        }
+        SortIfOverflowing(max);
+
+        int count = 0;
+        for (int c = 0; c < _candidates.Count && count < max; c++)
+        {
+            FogLightVolume volume = s_volumes[_candidates[c].index];
             if (!volume.Resolve(out Vector3 apex, out float range, out Vector3 axis, out float cosOuter,
                                 out float cosInner, out Color color, out float strength)) continue;
 
@@ -577,6 +641,13 @@ public class VisionRangeController : MonoBehaviour
         Shader.SetGlobalFloat(VisionFogState.Ids.VolumeNoiseScale, 1f / Mathf.Max(volumeDustSize, 0.05f));
         Shader.SetGlobalFloat(VisionFogState.Ids.VolumeNoiseAmount, volumeDustAmount);
         Shader.SetGlobalFloat(VisionFogState.Ids.VolumeNoiseSpeed, volumeDustSpeed);
+    }
+
+    // Registration order is kept while everything fits; past the slot count, nearest first. An
+    // entry that fails its Resolve still lets the next-nearest take its slot.
+    private void SortIfOverflowing(int slots)
+    {
+        if (_candidates.Count > slots) _candidates.Sort(s_nearestFirst);
     }
 
 #if UNITY_EDITOR

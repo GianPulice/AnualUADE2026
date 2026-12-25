@@ -1,5 +1,6 @@
 using System;
-using System.Collections;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 public class SocketInteractable : BaseRangeInteractable, IPromptPresentation, IPuzzleInteractable
@@ -21,8 +22,10 @@ public class SocketInteractable : BaseRangeInteractable, IPromptPresentation, IP
     public event Action Inserted;
 
     /// <summary>
-    /// The saved state was re-read a few seconds after load (see SyncInsertedVisual): true when the
-    /// socket is already filled. Snap to the matching look, no animation.
+    /// The saved state was re-read — a few seconds after load (see SyncInsertedVisualLater), and
+    /// again after every restore of the puzzle progress (<see cref="PuzzleStateManager.OnProgressRestored"/>:
+    /// a capture's rollback, a loaded save): true when the socket is filled. Snap to the matching
+    /// look, no animation.
     /// </summary>
     public event Action<bool> InsertedStateSynced;
 
@@ -103,16 +106,11 @@ public class SocketInteractable : BaseRangeInteractable, IPromptPresentation, IP
         if (socketData == null) return;
         if (string.IsNullOrWhiteSpace(socketData.LinkedPuzzleId)) return;
 
-        HubPuzzleController[] hubs =
-            FindObjectsByType<HubPuzzleController>(FindObjectsInactive.Exclude);
-
-        foreach (HubPuzzleController hub in hubs)
+        HubPuzzleController hub = FindLinkedHub();
+        if (hub != null)
         {
-            if (hub.PuzzleId == socketData.LinkedPuzzleId)
-            {
-                hub.CheckHubCompletion();
-                return;
-            }
+            hub.CheckHubCompletion();
+            return;
         }
 
         PuzzleController[] puzzleControllers =
@@ -128,23 +126,76 @@ public class SocketInteractable : BaseRangeInteractable, IPromptPresentation, IP
         }
     }
 
+    /// <summary>The active hub this socket feeds, or null (no link, or the link is a plain puzzle).</summary>
+    private HubPuzzleController FindLinkedHub()
+    {
+        if (socketData == null || string.IsNullOrWhiteSpace(socketData.LinkedPuzzleId)) return null;
+
+        foreach (HubPuzzleController hub in FindObjectsByType<HubPuzzleController>(FindObjectsInactive.Exclude))
+        {
+            if (hub.PuzzleId == socketData.LinkedPuzzleId) return hub;
+        }
+
+        return null;
+    }
+
     public override bool IsRepeatable()
     {
         return false;
     }
 
+    // Seconds after load before the saved state is re-read (see SyncInsertedVisualLater).
+    private const float LoadSyncDelaySeconds = 3f;
 
-protected override void Awake()
+    protected override void Awake()
     {
         base.Awake();
-        StartCoroutine(SyncInsertedVisual());
+        SyncInsertedVisualLater(this.GetCancellationTokenOnDestroy()).Forget();
     }
 
-    private IEnumerator SyncInsertedVisual()
+    private void OnEnable() => PuzzleStateManager.OnProgressRestored += HandleProgressRestored;
+
+    private void OnDisable() => PuzzleStateManager.OnProgressRestored -= HandleProgressRestored;
+
+    /// <summary>
+    /// The load catch-up: a few seconds in, once a loaded save has had time to reach the manager,
+    /// the socket shows the state it finds. Kept as it was (3 s) for the load; a restore that happens
+    /// while the socket is already in the scene is caught by <see cref="HandleProgressRestored"/>.
+    /// </summary>
+    private async UniTaskVoid SyncInsertedVisualLater(CancellationToken token)
     {
-        yield return new WaitForSeconds(3);
+        bool cancelled = await UniTask.Delay(TimeSpan.FromSeconds(LoadSyncDelaySeconds), cancellationToken: token)
+                                       .SuppressCancellationThrow();
+        if (cancelled) return;
+
+        SyncInsertedState();
+    }
+
+    /// <summary>Snaps the inserted look to the saved state, no animation, and tells the listeners
+    /// (<see cref="InsertedStateSynced"/>) to do the same.</summary>
+    private void SyncInsertedState()
+    {
+        bool inserted = IsInserted;
         if (insertedVisual != null)
-            insertedVisual.SetActive(IsInserted);
-        InsertedStateSynced?.Invoke(IsInserted);
+            insertedVisual.SetActive(inserted);
+        InsertedStateSynced?.Invoke(inserted);
+    }
+
+    /// <summary>
+    /// The puzzle progress was overwritten (a capture's rollback, a loaded save): show what it says
+    /// now. A capture never empties a socket (<see cref="PuzzleStateManager.RestoreCheckpointSnapshot"/>),
+    /// so after one this only confirms the look; the hub is asked again too, so a hub whose sockets
+    /// are all in but that never completed (inactive at the last insert) completes here rather than
+    /// never. A hub that is already completed returns at once, so nothing fires twice. Only the hub
+    /// is re-asked, never a plain linked puzzle: <see cref="PuzzleController.StartPuzzle"/> would
+    /// restart it.
+    /// </summary>
+    private void HandleProgressRestored()
+    {
+        SyncInsertedState();
+
+        if (!IsInserted) return;
+        HubPuzzleController hub = FindLinkedHub();
+        if (hub != null) hub.CheckHubCompletion();
     }
 }

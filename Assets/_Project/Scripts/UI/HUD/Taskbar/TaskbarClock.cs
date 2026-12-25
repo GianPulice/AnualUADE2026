@@ -22,8 +22,9 @@ public class TaskbarClock : MonoBehaviour
     private static float startSeconds = TaskbarText.ParseClock(DefaultStart);
 
     // Seconds this level has run on the countdown's terms (see the summary), from when its HUD came
-    // up. Counted here, not taken from Time.time: the inventory sets timeScale to 0 and the countdown
-    // keeps going, so a scaled clock would fall behind DEVICE.EXE every time the ledger is opened.
+    // up. Counted here, not taken from Time.time: the countdown runs on unscaled time and stops only
+    // when ModuleManager stops it, so a scaled clock would drift from DEVICE.EXE whenever anything
+    // touches timeScale.
     // LevelUI, and this clock with it, comes back with every level, so the level starts at clockStart.
     private static float elapsed;
 
@@ -31,6 +32,9 @@ public class TaskbarClock : MonoBehaviour
     // negative = none, the level starts at clockStart.
     private static float resumeSeconds = -1f;
     private string written;
+    private int writtenMinute = -1;
+
+    private const float SecondsPerDay = 24f * 3600f;   // as in TaskbarText
 
     /// <summary>The Architect's clock now, "HH:MM".</summary>
     public static string Now => TaskbarText.Clock(startSeconds, elapsed);
@@ -74,9 +78,23 @@ public class TaskbarClock : MonoBehaviour
 
         if (clockText == null) return;
 
+        // The text only changes once a minute: compare the minute first and format only then,
+        // instead of building a string every frame to find out it is the same one.
+        int minute = DisplayedMinute();
+        if (minute == writtenMinute) return;
+        writtenMinute = minute;
+
         string now = Now;
         if (now == written) return;
         written = now;
         clockText.text = now;
+    }
+
+    /// <summary>The minute of the day <see cref="Now"/> shows. Same arithmetic as
+    /// <see cref="TaskbarText.Clock"/>, so the two flip on the same frame.</summary>
+    private static int DisplayedMinute()
+    {
+        float t = Mathf.Repeat(startSeconds + Mathf.Max(0f, elapsed), SecondsPerDay);
+        return Mathf.FloorToInt(t / 60f);
     }
 }

@@ -33,6 +33,17 @@ public class MenuRoomButton : MonoBehaviour, IPointerEnterHandler, IPointerExitH
 
     private static readonly HashSet<EMenuOption> Unavailable = new HashSet<EMenuOption>();
 
+    /// <summary>
+    /// Static state survives leaving Play mode when domain reload is disabled: the previous run's
+    /// listeners and which options it left unavailable. MainMenuController sets them again.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        Pressed = null;
+        Unavailable.Clear();
+    }
+
     [SerializeField] private EMenuOption option;
 
     [Tooltip("Optional. Name shown while pointed at.")]

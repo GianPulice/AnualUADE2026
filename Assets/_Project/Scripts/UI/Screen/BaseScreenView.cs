@@ -10,11 +10,39 @@ public abstract class BaseScreenView : MonoBehaviour
 
     private CancellationTokenSource fadeCts;
 
+    // One show/hide at a time: starting either cancels the one in flight, so the last request
+    // wins. Without it a hide that started before a show finished after it and switched off a
+    // screen its controller believed open.
+    private CancellationTokenSource transitionCts;
+    private bool transitionRunning;
+
+    /// <summary>
+    /// Cancels the show/hide in flight and returns the token of the new one, linked to the
+    /// destruction of this view. A superseded transition just stops where it is (no exception):
+    /// the one that replaced it owns the CanvasGroup from then on.
+    /// </summary>
+    private CancellationToken BeginTransition()
+    {
+        transitionCts?.Cancel();
+        transitionCts?.Dispose();
+        transitionCts = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
+        return transitionCts.Token;
+    }
+
     public virtual async UniTask ShowAsync()
     {
+        if (this == null) return;   // Destroyed (a scene unloading under a pending open/close).
+
+        // Taking over from a hide halfway through: fade in from where it got to instead of
+        // snapping to 0 (a visible flicker on a quick close-open).
+        bool interrupted = transitionRunning;
+        CancellationToken token = BeginTransition();
+        transitionRunning = true;
+
         gameObject.SetActive(true);
 
-        canvasGroup.alpha = 0f;
+        float from = interrupted ? canvasGroup.alpha : 0f;
+        canvasGroup.alpha = from;
         canvasGroup.interactable = false;
         canvasGroup.blocksRaycasts = false;
 
@@ -22,17 +50,24 @@ public abstract class BaseScreenView : MonoBehaviour
         while (time < fadeDuration)
         {
             time += Time.unscaledDeltaTime;
-            canvasGroup.alpha = Mathf.Lerp(0f, 1f, time / fadeDuration);
+            canvasGroup.alpha = Mathf.Lerp(from, 1f, time / fadeDuration);
             await UniTask.Yield();
+            if (token.IsCancellationRequested || canvasGroup == null) return;
         }
 
         canvasGroup.alpha = 1f;
         canvasGroup.interactable = true;
         canvasGroup.blocksRaycasts = true;
+        transitionRunning = false;
     }
 
     public virtual async UniTask HideAsync()
     {
+        if (this == null) return;   // Destroyed (a scene unloading under a pending open/close).
+
+        CancellationToken token = BeginTransition();
+        transitionRunning = true;
+
         if (UnityEngine.EventSystems.EventSystem.current != null)
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
 
@@ -40,17 +75,20 @@ public abstract class BaseScreenView : MonoBehaviour
         canvasGroup.interactable = false;
         canvasGroup.blocksRaycasts = false;
 
+        // From the current alpha, not 1: a hide that interrupts a show starts from wherever it was.
+        float from = canvasGroup.alpha;
         float time = 0;
         while (time < fadeDuration)
         {
-            if (canvasGroup == null) return;
             time += Time.unscaledDeltaTime;
-            canvasGroup.alpha = Mathf.Lerp(1f, 0f, time / fadeDuration);
+            canvasGroup.alpha = Mathf.Lerp(from, 0f, time / fadeDuration);
             await UniTask.Yield();
+            if (token.IsCancellationRequested || canvasGroup == null) return;
         }
-        if(canvasGroup == null) return;
+
         canvasGroup.alpha = 0f;
         gameObject.SetActive(false);
+        transitionRunning = false;
     }
 
     public async UniTask Fade(float targetAlpha, float duration)

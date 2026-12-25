@@ -29,6 +29,9 @@ public class SO_SaveSlotData : ScriptableObject
     [Tooltip("The run in this slot was won: shown as RESOLVED, cannot be loaded, a new game may take it.")]
     [SerializeField] private bool isResolved;
 
+    // A file is in the slot but cannot be read (corrupt, newer version): only cards built from disk.
+    [NonSerialized] private bool isUnreadable;
+
     [Header("Display (what the card shows)")]
     [SerializeField] private string zoneName = "Restricted Area";
     [SerializeField] private float playTimeSeconds = 0f;
@@ -59,8 +62,14 @@ public class SO_SaveSlotData : ScriptableObject
     /// <summary>A won run (never empty). Not loadable.</summary>
     public bool IsResolved => isResolved;
 
-    /// <summary>Holds a save that can be loaded: not empty, not resolved.</summary>
-    public bool IsLoadable => !isEmpty && !isResolved;
+    /// <summary>
+    /// A file that cannot be read (<see cref="SaveSlotState.Unreadable"/>): never empty, never loaded,
+    /// never taken by New Game. Only deleting it frees the slot.
+    /// </summary>
+    public bool IsUnreadable => isUnreadable;
+
+    /// <summary>Holds a save that can be loaded: not empty, not resolved, readable.</summary>
+    public bool IsLoadable => !isEmpty && !isResolved && !isUnreadable;
     public string ZoneName => zoneName;
     public float PlayTimeSeconds => playTimeSeconds;
     public string LastSavedIso => lastSavedIso;
@@ -114,6 +123,18 @@ public class SO_SaveSlotData : ScriptableObject
             if (data.puzzles.insertedSockets != null) slot.insertedSocketIds.AddRange(data.puzzles.insertedSockets);
         }
 
+        return slot;
+    }
+
+    /// <summary>
+    /// The card of a slot whose file cannot be read: taken (not empty), with nothing to show.
+    /// Built by <see cref="SO_SaveSlotDatabase"/>, never saved as an asset.
+    /// </summary>
+    public static SO_SaveSlotData CreateUnreadable(int slotIndex)
+    {
+        SO_SaveSlotData slot = CreateRuntime(slotIndex, null);
+        slot.isEmpty = false;
+        slot.isUnreadable = true;
         return slot;
     }
 

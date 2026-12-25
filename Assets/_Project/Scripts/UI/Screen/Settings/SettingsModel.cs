@@ -17,6 +17,19 @@ public class SettingsModel : BaseScreenModel
     /// </summary>
     public static event Action<float, float, float> OnPicturePreview;
 
+    /// <summary>
+    /// Static event state survives leaving Play mode when domain reload is disabled, leaving
+    /// listeners from the previous run hooked to destroyed objects. Same guard as PlayerEvents.
+    /// The static listeners hook again later: GraphicsQualityApplier in AfterSceneLoad, GameInput
+    /// on its first read (its own reset drops sprintModeLoaded, so it re-subscribes).
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        OnSettingsApplied = null;
+        OnPicturePreview = null;
+    }
+
     // ── PlayerPrefs keys ─────────────────────────────────────────────────────
     // Connected to the AudioManager. Only 3 buses are visible to the player: the SFX slider
     // groups Ambience/Player/Nemesis/UI/Voice (see AudioManager.SetGameplaySfxBundle).
@@ -34,7 +47,8 @@ public class SettingsModel : BaseScreenModel
     private const string KEY_GAMMA        = "Settings_Gamma";
     private const string KEY_CRT          = "Settings_CRTScanlines";
     private const string KEY_DITHER       = "Settings_PSXDithering";
-    private const string KEY_RESOLUTION   = "Settings_ResolutionIndex";
+    // Resolution is persisted as width/height by ScreenSettingsApplier (it also migrates the
+    // old Settings_ResolutionIndex key); the model only holds the dropdown index.
     private const string KEY_WINDOW_MODE  = "Settings_WindowMode";
     private const string KEY_FPS_LIMIT    = "Settings_FPSLimit";
     private const string KEY_VSYNC        = "Settings_VSync";
@@ -56,7 +70,6 @@ public class SettingsModel : BaseScreenModel
     private const bool   DEFAULT_CRT         = true;
     private const bool   DEFAULT_DITHER      = true;
     private const bool   DEFAULT_INVERT_Y    = false;
-    private const int    DEFAULT_RESOLUTION  = 0;
     private const int    DEFAULT_WINDOW_MODE = 0;
     private const int    DEFAULT_FPS_LIMIT   = 0;
     private const bool   DEFAULT_VSYNC       = true;
@@ -84,6 +97,7 @@ public class SettingsModel : BaseScreenModel
     public float Gamma            { get; private set; }
     public bool  CRTScanlines     { get; private set; }
     public bool  PSXDithering     { get; private set; }
+    /// <summary>Index into <see cref="ScreenSettingsApplier.AvailableResolutions"/>.</summary>
     public int   ResolutionIndex  { get; private set; }
     public int   WindowMode       { get; private set; }
     public int   FPSLimit         { get; private set; }
@@ -121,7 +135,7 @@ public class SettingsModel : BaseScreenModel
         Gamma             = PlayerPrefs.GetFloat(KEY_GAMMA,       DEFAULT_GAMMA);
         CRTScanlines      = GetPrefBool(KEY_CRT,                  DEFAULT_CRT);
         PSXDithering      = GetPrefBool(KEY_DITHER,               DEFAULT_DITHER);
-        ResolutionIndex   = PlayerPrefs.GetInt(KEY_RESOLUTION,    DEFAULT_RESOLUTION);
+        ResolutionIndex   = ScreenSettingsApplier.GetSavedResolutionIndex();
         WindowMode        = PlayerPrefs.GetInt(KEY_WINDOW_MODE,   DEFAULT_WINDOW_MODE);
         FPSLimit          = PlayerPrefs.GetInt(KEY_FPS_LIMIT,     DEFAULT_FPS_LIMIT);
         VSync             = GetPrefBool(KEY_VSYNC,                DEFAULT_VSYNC);
@@ -178,7 +192,7 @@ public class SettingsModel : BaseScreenModel
     public void SetGamma(float v)           { Gamma = Mathf.Clamp01(v);       PreviewPicture(); NotifyDataChanged(); }
     public void SetCRTScanlines(bool v)     { CRTScanlines = v;               NotifyDataChanged(); }
     public void SetPSXDithering(bool v)     { PSXDithering = v;               NotifyDataChanged(); }
-    public void SetResolutionIndex(int v)   { ResolutionIndex = v;            NotifyDataChanged(); }
+    public void SetResolutionIndex(int v)   { ResolutionIndex = Mathf.Clamp(v, 0, ScreenSettingsApplier.AvailableResolutions.Count - 1); NotifyDataChanged(); }
     public void SetWindowMode(int v)        { WindowMode = v;                 NotifyDataChanged(); }
     public void SetFPSLimit(int v)          { FPSLimit = v;                   NotifyDataChanged(); }
     public void SetVSync(bool v)            { VSync = v;                      NotifyDataChanged(); }
@@ -205,7 +219,7 @@ public class SettingsModel : BaseScreenModel
         PlayerPrefs.SetFloat(KEY_GAMMA,      Gamma);
         SetPrefBool(KEY_CRT,                 CRTScanlines);
         SetPrefBool(KEY_DITHER,              PSXDithering);
-        PlayerPrefs.SetInt(KEY_RESOLUTION,   ResolutionIndex);
+        ScreenSettingsApplier.SetSavedResolutionIndex(ResolutionIndex);
         PlayerPrefs.SetInt(KEY_WINDOW_MODE,  WindowMode);
         PlayerPrefs.SetInt(KEY_FPS_LIMIT,    FPSLimit);
         SetPrefBool(KEY_VSYNC,               VSync);
@@ -239,7 +253,7 @@ public class SettingsModel : BaseScreenModel
         Gamma             = DEFAULT_GAMMA;
         CRTScanlines      = DEFAULT_CRT;
         PSXDithering      = DEFAULT_DITHER;
-        ResolutionIndex   = DEFAULT_RESOLUTION;
+        ResolutionIndex   = ScreenSettingsApplier.NativeResolutionIndex;
         WindowMode        = DEFAULT_WINDOW_MODE;
         FPSLimit          = DEFAULT_FPS_LIMIT;
         VSync             = DEFAULT_VSYNC;

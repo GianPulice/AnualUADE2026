@@ -12,9 +12,8 @@ using UnityEditor;
 /// with <see cref="ReloadFromDisk"/>.
 ///
 /// The serialized <c>slots</c> list is the old mock data (sub-assets): kept only so the cards can
-/// be looked at outside Play. It is never read in Play. The <c>Generate Mock Data</c> context menu
-/// fills it with 6 representative entries (3 with data + 3 empty), following the
-/// main_menu_wired.html wireframe.
+/// be looked at outside Play. It is never read in Play. The <c>Mock Data (legacy SO, not disk)</c>
+/// context menus fill or clear that list only: neither touches the save files on disk.
 /// </summary>
 [CreateAssetMenu(fileName = "SO_SaveSlotDatabase", menuName = "Scriptable Objects/SaveSlots/Save Slot Database")]
 public class SO_SaveSlotDatabase : ScriptableObject
@@ -22,6 +21,8 @@ public class SO_SaveSlotDatabase : ScriptableObject
     [Tooltip("How many save slots the game has (cards in the Load screen). Slots are numbered 1..N.")]
     [SerializeField, Range(1, SaveFileStore.MaxSlotIndex)] private int slotCount = 6;
 
+    [Tooltip("Legacy mock cards (sub-assets), shown only outside Play. Never read in Play and never " +
+             "written to disk: the context menus under 'Mock Data (legacy SO, not disk)' only edit this list.")]
     [SerializeField] private List<SO_SaveSlotData> slots = new List<SO_SaveSlotData>();
 
     // The cards built from disk in Play. Not serialized: the files are the truth.
@@ -69,8 +70,10 @@ public class SO_SaveSlotDatabase : ScriptableObject
 
         for (int i = 1; i <= slotCount; i++)
         {
-            SaveGame.TryReadSlot(i, out SaveData data);
-            runtimeSlots.Add(SO_SaveSlotData.CreateRuntime(i, data));
+            SaveSlotState state = SaveGame.ReadSlotState(i, out SaveData data);
+            runtimeSlots.Add(state == SaveSlotState.Unreadable
+                ? SO_SaveSlotData.CreateUnreadable(i)
+                : SO_SaveSlotData.CreateRuntime(i, data));
         }
     }
 
@@ -84,26 +87,30 @@ public class SO_SaveSlotDatabase : ScriptableObject
     }
 
     /// <summary>
-    /// Leaves the 6 slots empty. This is the safe way to strip the mock data out of the asset
-    /// (editing the YAML by hand is fragile). Run it once from the Inspector and commit.
+    /// Leaves the 6 mock slots (the serialized sub-assets) empty. This is the safe way to strip the
+    /// mock data out of the asset (editing the YAML by hand is fragile). It does NOT delete the save
+    /// files on disk (<see cref="SaveFileStore"/>): those go through the cards' delete button.
     /// </summary>
-    [ContextMenu("Clear All Slots")]
+    [ContextMenu("Mock Data (legacy SO, not disk)/Clear Mock Slots")]
     private void ClearAllSlotsMenu()
     {
 #if UNITY_EDITOR
         ClearAllSlots();
 #else
-        Debug.LogWarning("[SO_SaveSlotDatabase] Clear All Slots only works in the editor.");
+        Debug.LogWarning("[SO_SaveSlotDatabase] Clear Mock Slots only works in the editor.");
 #endif
     }
 
-    [ContextMenu("Generate Mock Data")]
+    /// <summary>Fills the serialized mock slots (sub-assets) with 6 entries (3 with data + 3 empty),
+    /// after the main_menu_wired.html wireframe. Only what the cards show outside Play: never a save
+    /// file, never read in Play.</summary>
+    [ContextMenu("Mock Data (legacy SO, not disk)/Generate Mock Slots")]
     private void GenerateMockDataMenu()
     {
 #if UNITY_EDITOR
         GenerateMockData();
 #else
-        Debug.LogWarning("[SO_SaveSlotDatabase] Generate Mock Data only works in the editor.");
+        Debug.LogWarning("[SO_SaveSlotDatabase] Generate Mock Slots only works in the editor.");
 #endif
     }
 
@@ -136,7 +143,7 @@ public class SO_SaveSlotDatabase : ScriptableObject
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
 
-        Debug.Log($"<color=cyan>[SO_SaveSlotDatabase] {cleared} slots cleared.</color>");
+        Debug.Log($"<color=cyan>[SO_SaveSlotDatabase] {cleared} mock slots cleared (the save files on disk are untouched).</color>");
     }
 
     private void GenerateMockData()

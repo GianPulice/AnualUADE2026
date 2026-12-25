@@ -763,6 +763,10 @@ private void CacheClosedRotation()
     /// </summary>
     public static event System.Action<DoorInteractable> NemesisBlockChanged;
 
+    /// <summary>Domain reload may be disabled: drops the listeners of a previous run.</summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => NemesisBlockChanged = null;
+
     private bool IsCarvingForNemesis => blockObstacle != null && blockObstacle.enabled && blockObstacle.carving;
 
     private void ApplyNemesisBlock()

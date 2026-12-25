@@ -15,13 +15,21 @@ public class PlayerDisabledState : BaseState<PlayerStateManager.EPlayerState>
         playerStateManager = stateManager;
     }
 
+    /// <summary>
+    /// The enter/exit trace, compiled out unless the scripting define <c>WIRED_PLAYER_FSM_LOGS</c> is
+    /// set (Player Settings > Scripting Define Symbols). It used to log on every lock — every
+    /// capture, explosion, reward box and wake-up — in builds too.
+    /// </summary>
+    [System.Diagnostics.Conditional("WIRED_PLAYER_FSM_LOGS")]
+    private static void LogTransition(string message) => Debug.Log(message);
+
     public override void EnterState()
     {
         // Without this the first entry inherits NextState = default(EPlayerState) = Idle,
         // so GetNextState() bounces straight back out and the capture animation flickers.
         NextState = StateKey;
 
-        Debug.Log("Enter Disabled State");
+        LogTransition("Enter Disabled State");
 
         // Every capture path funnels through this state, so the locomotion parameters are
         // cleared HERE rather than in each source state's ExitState. Without it, a player
@@ -58,7 +66,7 @@ public class PlayerDisabledState : BaseState<PlayerStateManager.EPlayerState>
 
     public override void ExitState()
     {
-        Debug.Log("Exit Disabled State");
+        LogTransition("Exit Disabled State");
         NextState = StateKey;
         playerStateManager.AnimController.SetBool("isTrapped", false);
     }

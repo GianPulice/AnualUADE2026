@@ -46,6 +46,13 @@ public class ConsolePopupView : MonoBehaviour
     private string previousComment;
     private string previousTime;
 
+    // Render() state: one builder for the whole life of the view, and what it last wrote, so a
+    // frame with nothing new to show builds nothing. renderedShown = -1 forces the next write.
+    private readonly StringBuilder renderBuilder = new StringBuilder(256);
+    private int renderedShown = -1;
+    private bool renderedCursorLit;
+    private int renderedAlpha = -1;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
     {
@@ -97,6 +104,7 @@ public class ConsolePopupView : MonoBehaviour
         currentLines = string.Join("\n", fresh);
         previousComment = comment.Text;
         previousTime = comment.Time;
+        renderedShown = -1;   // new text: the next Render writes it whatever it last showed
 
         PlaceOverButton();
         window.gameObject.SetActive(true);
@@ -160,12 +168,22 @@ public class ConsolePopupView : MonoBehaviour
     /// characters, then a blinking cursor.</summary>
     private void Render(int shown)
     {
-        var text = new StringBuilder();
+        shown = Mathf.Clamp(shown, 0, currentLines.Length);
+        bool cursorLit = Mathf.Repeat(Time.unscaledTime * cursorHz, 1f) < 0.5f;
+
+        // Called every frame while open, but the text only changes when another character is typed
+        // or the cursor blinks: nothing is built (no garbage) on the frames in between.
+        if (shown == renderedShown && cursorLit == renderedCursorLit && previousAlpha == renderedAlpha) return;
+        renderedShown = shown;
+        renderedCursorLit = cursorLit;
+        renderedAlpha = previousAlpha;
+
+        StringBuilder text = renderBuilder;
+        text.Clear();
         if (previousLines.Length > 0) text.Append("<alpha=#").Append(previousAlpha.ToString("X2")).Append('>')
                                           .Append(previousLines).Append("<alpha=#FF>");
-        text.Append(currentLines, 0, Mathf.Clamp(shown, 0, currentLines.Length));
+        text.Append(currentLines, 0, shown);
 
-        bool cursorLit = Mathf.Repeat(Time.unscaledTime * cursorHz, 1f) < 0.5f;
         if (cursorLit) text.Append('_');
 
         string value = text.ToString();

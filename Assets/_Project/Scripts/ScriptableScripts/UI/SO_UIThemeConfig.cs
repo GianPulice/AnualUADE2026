@@ -166,6 +166,13 @@ public class SO_UIThemeConfig : ScriptableObject
     /// </summary>
     public static event System.Action OnThemeChanged;
 
+    /// <summary>
+    /// Domain reload may be disabled: drops the listeners of a previous run. The appliers in the
+    /// scenes subscribe again in their OnEnable when Play starts.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => OnThemeChanged = null;
+
     private void OnValidate() => OnThemeChanged?.Invoke();
 #endif
 

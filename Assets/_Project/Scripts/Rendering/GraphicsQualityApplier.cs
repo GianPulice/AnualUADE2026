@@ -1,21 +1,30 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Settings > Screen > Graphics (Low / Medium / High). One job: turn the saved level into the
-/// texture and mesh detail the game renders with.
+/// detail the game renders with.
 ///
-///   Low     textures at a quarter of their resolution, LODs drop early, no anisotropic filtering.
+///   Low     textures at a quarter of their resolution, LODs drop early, no anisotropic filtering,
+///           3D rendered at 75 % of the screen (URP render scale; the PS1 pixelation is coarser
+///           than that anyway, and UI and render-texture cameras are not scaled), and the cheap
+///           vision fog (<see cref="VisionRangeController.LowQualityFog"/>: no fog blur, fewer
+///           light volumes).
 ///   Medium  textures at half resolution, default LOD distance, anisotropic where a texture asks.
 ///   High    full-resolution textures, LODs kept longer, anisotropic everywhere.
+///
+/// The fog's ray-march step count is a shader constant (VISION_FOG_VOLUME_STEPS), so it is not
+/// touched here.
 ///
 /// Textures only shrink if they have mipmaps: a texture imported without them (pixel-art UI, the
 /// UV warning sign) always shows at full size, which is what those want.
 ///
 /// Static and self-starting, like <see cref="GameInput"/>'s modes: applied once after the first
 /// scene loads and again whenever <see cref="SettingsModel.OnSettingsApplied"/> fires, so no
-/// scene needs a component placed. In the editor the original QualitySettings values are put back
-/// when Play ends: QualitySettings changed in Play mode would otherwise stay changed in the
-/// project.
+/// scene needs a component placed. In the editor the original QualitySettings values and the
+/// pipeline asset's render scale are put back when Play ends: changed in Play mode they would
+/// otherwise stay changed in the project.
 /// </summary>
 public static class GraphicsQualityApplier
 {
@@ -27,11 +36,18 @@ public static class GraphicsQualityApplier
     private static readonly float[] LodBias = { 0.6f, 1f, 2f };
     private static readonly AnisotropicFiltering[] Anisotropic =
         { AnisotropicFiltering.Disable, AnisotropicFiltering.Enable, AnisotropicFiltering.ForceEnable };
+    private static readonly float[] RenderScales = { 0.75f, 1f, 1f };
+    private const int LowQuality = 0;
 
     private static bool captured;
     private static int originalMipLimit;
     private static float originalLodBias;
     private static AnisotropicFiltering originalAniso;
+
+    // The pipeline asset whose render scale was changed, and the value it had. Only this one is
+    // put back: another quality level may use a different asset.
+    private static UniversalRenderPipelineAsset scaledAsset;
+    private static float originalRenderScale;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Init()
@@ -58,6 +74,28 @@ public static class GraphicsQualityApplier
         QualitySettings.globalTextureMipmapLimit = TextureMipLimit[q];
         QualitySettings.lodBias = LodBias[q];
         QualitySettings.anisotropicFiltering = Anisotropic[q];
+        ApplyRenderScale(RenderScales[q]);
+        VisionRangeController.LowQualityFog = q == LowQuality;
+    }
+
+    // The active asset is shared by every scene, so this is a runtime write to it: in a build it
+    // lives in memory only; in the editor Restore undoes it so the .asset never keeps it.
+    private static void ApplyRenderScale(float scale)
+    {
+        if (!(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset asset)) return;
+        if (asset != scaledAsset)
+        {
+            RestoreRenderScale();
+            scaledAsset = asset;
+            originalRenderScale = asset.renderScale;
+        }
+        asset.renderScale = scale;
+    }
+
+    private static void RestoreRenderScale()
+    {
+        if (scaledAsset != null) scaledAsset.renderScale = originalRenderScale;
+        scaledAsset = null;
     }
 
     // Application.quitting also fires when the editor leaves Play mode.
@@ -67,6 +105,8 @@ public static class GraphicsQualityApplier
         QualitySettings.globalTextureMipmapLimit = originalMipLimit;
         QualitySettings.lodBias = originalLodBias;
         QualitySettings.anisotropicFiltering = originalAniso;
+        RestoreRenderScale();
+        VisionRangeController.LowQualityFog = false;
         captured = false;
     }
 }

@@ -59,6 +59,12 @@ public class FieldOfListening : MonoBehaviour
     [SerializeField] private SO_NemesisData nemesisData;
 
     private List<GameObject> listenedTargets;
+
+    // The sweep's broadphase results, reused: OverlapSphere allocated a new array every sweep.
+    // Grown (and named once) if a sweep ever fills it.
+    private Collider[] listenHits = new Collider[16];
+    private bool listenHitsGrowLogged;
+
     private float currentTimer = 0;
     private bool hasAudioTarget = false;
     private Vector3 lastKnownPosition;
@@ -268,6 +274,27 @@ public class FieldOfListening : MonoBehaviour
             ListenTargets();
         }
     }
+    /// <summary>
+    /// The sweep's broadphase into <see cref="listenHits"/>, with the same results OverlapSphere
+    /// gave: a full buffer may have dropped some, so it is doubled and the query run again.
+    /// </summary>
+    private int OverlapListenSphere(Vector3 centre, float listenRange)
+    {
+        int count = Physics.OverlapSphereNonAlloc(centre, listenRange, listenHits, listenMask);
+        while (count >= listenHits.Length)
+        {
+            listenHits = new Collider[listenHits.Length * 2];
+            if (!listenHitsGrowLogged)
+            {
+                listenHitsGrowLogged = true;
+                Debug.LogWarning($"[{nameof(FieldOfListening)}] '{name}': more emitters in listen range than " +
+                                 $"its buffer held; grown to {listenHits.Length}. Check what is on the listen mask.", this);
+            }
+            count = Physics.OverlapSphereNonAlloc(centre, listenRange, listenHits, listenMask);
+        }
+        return count;
+    }
+
     private void ListenTargets()
     {
         if (nemesisData == null) return;
@@ -283,10 +310,10 @@ public class FieldOfListening : MonoBehaviour
 
         BeginSweep();
 
-        Collider[] targetsInListenRadius = Physics.OverlapSphere(transform.position, listenRange, listenMask);
-        for (int i = 0; i < targetsInListenRadius.Length; i++)
+        int hitCount = OverlapListenSphere(transform.position, listenRange);
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider emitter = targetsInListenRadius[i];
+            Collider emitter = listenHits[i];
             GameObject target = emitter.gameObject;
             if (listenedTargets.Contains(target)) continue;
 

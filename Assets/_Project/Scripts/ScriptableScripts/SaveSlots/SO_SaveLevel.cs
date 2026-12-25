@@ -5,8 +5,8 @@ using UnityEngine;
 /// the first level, which is what New Game already is).
 ///
 /// Referenced by the level's entry point (<see cref="Zone2EntryTeleport"/> for Zona 2): reaching it
-/// through the real path empties the inventory and writes the run into the active slot
-/// (<see cref="SaveGame.ReachLevel"/>); loading that slot puts the player back on that entry point.
+/// through the real path writes the run into the active slot, the inventory included: it travels
+/// with the player (<see cref="SaveGame.ReachLevel"/>); loading that slot puts the player back on that entry point.
 /// </summary>
 [CreateAssetMenu(fileName = "SO_SaveLevel", menuName = "Scriptable Objects/SaveSlots/Save Level")]
 public class SO_SaveLevel : ScriptableObject

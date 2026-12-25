@@ -121,8 +121,13 @@ public class ModuleManager : Singleton<ModuleManager>, ISessionResettable
 
         // Session time starts ticking as soon as the first module goes Active, or right away when it
         // waits on a puzzle to start. Before that we are still in menus / bootstrapping and should
-        // not count.
-        if (activeRuntime != null || GetResolvedCount() > 0 || GetExplodedCount() > 0 || FirstModuleWaitsOnPuzzle)
+        // not count. Never while the pause menu is open: unscaled time goes on there, and the
+        // result screen would count the minutes spent in it. Only the pause menu, not every
+        // PauseTicking: a cinematic or a document read stops the module's countdown, but it is
+        // still time played.
+        bool pauseMenuOpen = PauseManager.Exists && PauseManager.Instance.IsPaused;
+        if (!pauseMenuOpen &&
+            (activeRuntime != null || GetResolvedCount() > 0 || GetExplodedCount() > 0 || FirstModuleWaitsOnPuzzle))
             sessionTime += Time.unscaledDeltaTime;
 
         // Editor and Development Build, like every other debug key.
@@ -312,6 +317,42 @@ public class ModuleManager : Singleton<ModuleManager>, ISessionResettable
         if (activeRuntime == target) activeRuntime = null;
 
         Log($"Module '{moduleId}' restored as {status}.");
+    }
+
+    /// <summary>
+    /// Puts a module back running, with the time it had left, as a save found it
+    /// (<see cref="SaveGame"/>). Call after the session reset and after the modules before it were
+    /// restored, before the level loads.
+    ///
+    /// A restore, like <see cref="RestoreModuleState"/>: no event is raised. The timer ticks only
+    /// once the player is in the level (<see cref="Update"/>); the HUD, the beeper and the camera feed
+    /// read the active module from the manager on their own, the feed with its usual start (the
+    /// count-up lands on the time left). Its zone and its start puzzles find it already activated.
+    /// Ignored while another module is active: there is only ever one.
+    /// </summary>
+    public void RestoreActiveModule(string moduleId, float timeRemaining)
+    {
+        ModuleRuntime target = GetRuntime(moduleId);
+        if (target == null || target.Data == null)
+        {
+            Log($"RestoreActiveModule('{moduleId}') ignored: no module with that id.");
+            return;
+        }
+
+        if (activeRuntime != null && activeRuntime != target)
+        {
+            Log($"RestoreActiveModule('{moduleId}') ignored: '{activeRuntime.ModuleID}' is already Active.");
+            return;
+        }
+
+        target.HasBeenActivated = true;
+        target.Status = ModuleStatus.Active;
+        // Capped at the module's current duration: the config may have shortened it since the save.
+        target.TimeRemaining = Mathf.Clamp(timeRemaining, 0f, target.Data.TimerDuration);
+        target.IsTimerRunning = true;
+        activeRuntime = target;
+
+        Log($"Module '{moduleId}' restored as Active ({target.TimeRemaining:F1}s left).");
     }
 
     /// <summary>

@@ -145,7 +145,13 @@ public class Checkpoint : MonoBehaviour
         Activate();
     }
 
-    private void Activate()
+    /// <summary>
+    /// Makes this the active checkpoint now, whatever its activation mode — once only, like the
+    /// trigger and the puzzle. Public for an arrival that puts the player on it on purpose
+    /// (<see cref="Zone2EntryTeleport"/>), which must not depend on a trigger collider happening to
+    /// fire on the teleport frame.
+    /// </summary>
+    public void Activate()
     {
         if (hasActivated) return;
 

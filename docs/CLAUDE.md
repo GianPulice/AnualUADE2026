@@ -66,6 +66,14 @@ This is a Unity project. There are no CLI build commands. All compilation, scene
 
 To run the game from a fresh state, open the `Bootstrap` scene and press Play. Do not press Play from an isolated scene unless you are intentionally testing that scene in isolation.
 
+**Tests** (Window › General › Test Runner › EditMode, all of them):
+- `Tests/EditMode/` (asmdef `WIRED.Tests.EditMode`) — the pure logic of `WIRED.Utils` and `WIRED.Nemesis.Logic`. That asmdef cannot see the game code (Assembly-CSharp has no asmdef).
+- `Tests/Integration/Editor/` (no asmdef → **Assembly-CSharp-Editor**, which does see the game code):
+  - `GameRulesEditModeTests` — game classes on throwaway GameObjects (the checkpoint rollback, the player's owner locks, the save format, `RunSeed`).
+  - `ProjectIntegrityTests` — assets: build scenes exist and start Bootstrap → Data, unique `itemID`s, console comments that fit in 3 lines, no missing scripts in prefabs or game scenes.
+  - `BootPlayModeTests` — an edit-mode `[UnityTest]` that enters Play itself (`yield return new EnterPlayMode()`, its first statement), so it boots the real game from Bootstrap to the main menu and fails on any `Debug.LogError` on the way. Read-only on the player's data: no run, no save slot, no setting written. One Play session only, because each enter/exit is a domain reload.
+- Run through Unity MCP, a run that enters Play loses its job after the domain reload (the job stays "running"); read the results from the Test Runner window, or run them with a `TestRunnerApi` callback that writes a file.
+
 Additional documentation in `docs/`:
 - `docs/Nemesis-System.md` — the Nemesis for designers and level artists: activation, senses, routes, audio, tuning, how to verify
 - `docs/UI-System.md` — UI architecture, MVC pattern, scene lifecycle, pause system
@@ -805,10 +813,23 @@ reaches into another:
 
 ```
 NemesisCatchState -> PlayerStateManager.OnCaptured() -> PlayerEvents.OnPlayerCaptured
-                 -> CheckpointManager (subscribed)   -> respawn + PuzzleStateManager.RestoreSnapshot
+                 -> CheckpointManager (subscribed)   -> respawn + PuzzleStateManager.RestoreCheckpointSnapshot
                                                      -> ModuleManager.ApplyTimePenalty
                  -> CheckpointManager.OnRespawned    -> NemesisStateManager (subscribed)
+                 -> CaptureDefeatFallback            -> defeat, only if the scene has no CheckpointManager
 ```
+
+**What the rollback never undoes** (2026-12-25): inserted sockets are a union — a core you put in
+stays in, because inserting consumed it from the inventory and the inventory is not rolled back — and
+a hub puzzle that is completed now stays completed. Everything else (doors, valves, container slots,
+other puzzles) goes back to the checkpoint's snapshot. `RestoreSnapshot` (exact) is only for loading a
+save, where the inventory comes from the same file. Both raise `PuzzleStateManager.OnProgressRestored`,
+which sockets use to resync their visual and re-check their hub.
+
+**The player lock has owners.** `PlayerStateManager.IsDisabled = true/false` is the shared lock (capture,
+checkpoint respawn, escape, Architect wake-up). Anything that must stay locked across a respawn uses
+`SetLock(this, …)` / `DisableKeepingCrouch(this)` instead — the module explosion and the reward box
+shot do — so the respawn's `IsDisabled = false` no longer frees a player they are holding.
 
 **A capture costs one minute of module time** (design decision, 2026-11-26; it was 0 before):
 `SO_PlayerMovement.captureModuleTimePenalty` is 60, and `CheckpointManager.ApplyCaptureCost` takes it
@@ -977,10 +998,11 @@ state), which puts up that same "to be continued" screen.
 `TeleportNow()` is the one path, shared with the **F6** key of `DevLevelKeys`: `PlayerStateManager.TeleportTo`
 (the checkpoint respawn's own call) to the target, yaw only, then the look camera behind the player
 at the rig's `VerticalAxis.Center` with `PreviousStateIsValid = false`. It refuses while the player
-is in a hiding spot or being captured. It does **not** move the respawn point — put a `Checkpoint`
-with a trigger collider around the spawn and the arrival activates it, otherwise a capture in Zona 2
-sends the player back to the last Zona 1 checkpoint and rolls the puzzles back to its snapshot (the
-hub's cores included) — nor wake or move the Nemesis, which the ending
+is in a hiding spot or being captured. It **activates the arrival checkpoint itself**: the one in its
+`arrivalCheckpoint` field, or else the checkpoint whose trigger bounds contain the target + 0.9 m (a
+warning if there is none). It does not wake or move the Nemesis, which the ending
+leaves parked against the gate under `NemesisCinematicActor`, its FSM off. On the escape's end, a
+teleport that fails logs an error and commits straight to the win screen.
 leaves parked against the gate under `NemesisCinematicActor`, its FSM off.
 
 **Zona 2's respawn is the ventilation hub (09/11/2026).** Under `---- GAMEPLAY ---- / ---- CHECKPOINTS ----`:
@@ -2612,6 +2634,13 @@ real transition, and a machine that transitions never runs `UpdateState`, so it 
 
 ### Drops between floors (plan §15, Fase 8)
 
+> **Planned / not implemented (code not in the repo as of 2026-12-25).** None of the types and
+> members this section names exist under `Assets/`: `NemesisDropLink`, `TraverseDropAsync`,
+> `ApplyDropAreaCost`, `isDropping`, `NavRoute.CrossedDrop`, `HasJustEndedDrop`, `DropPath.cs`
+> (`DropArc`, `DropPath`, `DropTuning`, `EDropKind`), `EDropPhase`, `PlayTraversal`, `PlayDropCue`,
+> `SO_NemesisData.dropLinkCooldown`, `RestoreSuspendedDrops`. What follows is the design, kept for
+> when it is built; do not read it as a description of the current code.
+
 `NemesisDropLink` marks a one-way way down (a hole in the floor, a broken railing, a catwalk edge)
 and owns its `NavMeshLink`, configured in `Awake` from two child transforms, `TopEdge` and
 `BottomLanding`: one way, on the `NemesisDrop` area (index 5), and with **no cost override**. A
@@ -3091,12 +3120,13 @@ detour — is one nobody can confirm ever happened.
 | `Settings_Sensitivity`, `Settings_InvertYAxis` | `CameraSensitivityApplier` (on the camera rig) |
 | `Settings_Brightness`, `Settings_Contrast`, `Settings_Gamma` | `PostProcessSettingsApplier` (on the URP global Volume) |
 | `Settings_CRTScanlines`, `Settings_PSXDithering` | `PS1EffectApplier` (holds `PS1Effect.mat`) |
-| `Settings_ResolutionIndex`, `Settings_WindowMode`, `Settings_FPSLimit`, `Settings_VSync` | `ScreenSettingsApplier` (persistent GameObject) |
+| `Settings_ResolutionWidth` / `Settings_ResolutionHeight`, `Settings_WindowMode`, `Settings_FPSLimit`, `Settings_VSync` | `ScreenSettingsApplier` (persistent GameObject). The resolution list is built once per session from `Screen.resolutions` (unique sizes, none above native, native always present, largest first) and the dropdown is filled from it. The old `Settings_ResolutionIndex` is read once to migrate, then deleted. |
+| `Settings_GraphicsQuality` | `GraphicsQualityApplier`: Low also sets URP render scale 0.75 (restored when Play ends in the editor), skips the vision fog's 12-tap blur and sends only the 8 nearest fog light volumes |
 | `Settings_AudioInBackground` | `AudioBackgroundApplier` (persistent GameObject) |
 | `Settings_LowFreqAmbience` | `AmbienceComfortApplier` (persistent GameObject) — no UI yet, see below |
 | `Settings_MasterVolume`, `Settings_MusicVolume`, `Settings_SFXVolume` | `AudioManager` (applied live by the setters, not on Apply) |
 
-Still unconnected: keybind rebinding (`SettingsPanelControlsView` shows static labels), `Settings_VHSGlitch` (read by `GlitchController` but not exposed in the Options UI yet), and `Settings_LowFreqAmbience` (persisted by `SettingsModel` and applied by `AmbienceComfortApplier`, but with no toggle in the Options panel — use the `Toggle Low-Freq Ambience` context menu on `AmbienceDriftLayer` meanwhile).
+Still unconnected: keybind rebinding (`SettingsPanelControlsView` shows static labels), `Settings_VHSGlitch` (read by `UISignalStaticBurst` but not exposed in the Options UI yet; the old `GlitchController` was removed, it was in no scene), and `Settings_LowFreqAmbience` (persisted by `SettingsModel` and applied by `AmbienceComfortApplier`, but with no toggle in the Options panel — use the `Toggle Low-Freq Ambience` context menu on `AmbienceDriftLayer` meanwhile).
 
 ### Ambience (`_Project/Scripts/Ambience/`)
 
@@ -3396,7 +3426,7 @@ The systems below are **implemented but not connected to anything**. Read this b
   adaptation and no generator; `FieldOfView` has no light term. The vision fog changes what the
   player sees, not what the Nemesis sees. See *Spec deltas — Light*.
 - **Audio does not respond to pause.** `MasterMixer.mixer` has the eight buses but only the default snapshot, and `NemesisChaseMusic.Update()` runs on `Time.unscaledDeltaTime` without an `IsPaused` guard — so chase music keeps playing over the pause menu. Needs a `Paused` snapshot driven from `PauseManager.OnPauseStateChanged`.
-- **Save/load is per level, not a stub any more** (2026-11-13). `SaveGame` / `SaveFileStore` write one JSON per slot when the player reaches Zona 2, losing deletes it, winning marks it RESOLVED (not loadable, free for a new game), and the Save Slots screen loads, deletes (with confirmation), asks which slot to overwrite when New Game finds them all taken, closes with ESC and marks the last played slot. The rules live in `SaveGame` and `SaveSlotsController`. `InventoryManager.RestoreFromIDs` still has no callers: a save holds no items on purpose.
+- **Save/load is per level, not a stub any more** (2026-11-13). `SaveGame` / `SaveFileStore` write one JSON per slot when the player reaches Zona 2, losing deletes it, winning marks it RESOLVED (not loadable, free for a new game), and the Save Slots screen loads, deletes (with confirmation), asks which slot to overwrite when New Game finds them all taken, closes with ESC and marks the last played slot. The rules live in `SaveGame` and `SaveSlotsController`. Since stage C of the HUD plan the save also holds the inventory and ledger (restored through `RestoreFromIDs`). Since 2026-12-25 it also restores a module that was **running** with its time left (`ModuleManager.RestoreActiveModule`, no event raised) and the run's `RunSeed` (`hasRunSeed` + `runSeed`, additive fields, still version 2; files without them draw a fresh seed). A slot whose file exists but can't be read is **Unreadable** (`SaveFileStore.Read` → `SaveSlotRules`, unit-tested): its card shows "— unreadable save —", it is never picked or overwritten for a new game, and it can only be deleted. Writes are flushed to disk before the `.tmp` replaces the file, and a `.tmp` left alone by an interrupted save is read as the slot. Session time no longer counts while the pause menu is open.
 - **`EPlayerState.InDanger` was removed**, along with its `isInDanger` field and the `T` debug key — it was never registered in the state dictionary, so transitioning to it only ever logged an error. The `R` (hidden) and `Y` (disabled) debug keys are gone; `HidingSpot` is the way into `Hidden`.
 - **The two parallel grab/push implementations are resolved.** The physical-box version stayed (`GrabbableBall` + `PushBoxTriggerLogic` + `BallPuzzleItem` + `BasketTrigger`); `ContainerInteractable`, `ContainerSlot` and the dead `PushableBall` were deleted, so nothing competes for the `SetContainerSlot` keys any more. That key is a **BallId** — `SO_ContainerPuzzleData.ContainerRequirement.containerId` keeps the old field name but is authored with a ball id. `GrabbableBall` now carries its `PauseManager.IsGameplayInputBlocked` guard, and `BasketTrigger` caches the controller lookup instead of running two `FindObjectsByType` scans per trigger crossing.
 - **Three Editor tools were deleted as stale**: `Door/Setup Door Visual` (reflected on `leftPanel`/`rightPanel`, fields the hinged door no longer has — running it disabled the root MeshRenderer and added two stray cubes), `Puzzle UI/Setup Sequence Panel UI` (drove the View through `SetPrivateField`, so every View refactor broke it; the panel prefab is maintained by hand now) and `Scenes/Build Testing Blockout`. `WinLoseTest.cs` and `TestSceneBuilder.cs` went with them.

@@ -182,7 +182,8 @@ public class SaveSlotsController : BaseScreenController<SaveSlotsView, SaveSlots
     private void HandleDeleteClicked(int slotIndex)
     {
         SO_SaveSlotData slot = GetSlot(slotIndex);
-        if (slot == null || !slot.IsLoadable) return;
+        // A file that cannot be read can be deleted too: it is the only way to free its slot.
+        if (slot == null || (!slot.IsLoadable && !slot.IsUnreadable)) return;
 
         view.AskToDelete(slot, () =>
         {

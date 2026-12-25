@@ -2,8 +2,9 @@ using UnityEngine;
 
 /// <summary>
 /// Applies CRT Scanlines and PSX Dithering to the PS1Effect.mat material by setting floats.
-/// Requires the PS1_PostProcess.shadergraph shader to expose the _EnableScanlines and
-/// _EnableDither properties (see S6a).
+/// PS1Effect.mat uses <c>Hidden/Custom/PS1PostProcessHLSL</c> (PS1_PostProcess_HLSL.shader), which
+/// declares both _EnableScanlines and _EnableDither. PS1_PostProcess.shadergraph, next to it, is
+/// not referenced by any material and plays no part here.
 ///
 /// NOTE: SetFloat on a material asset persists to the file in the Editor's Play Mode
 /// (it stays dirty in git). Acceptable because PlayerPrefs always overwrites it on Play.
@@ -19,7 +20,7 @@ public class PS1EffectApplier : MonoBehaviour
     private static readonly int PropScanlines = Shader.PropertyToID("_EnableScanlines");
     private static readonly int PropDither    = Shader.PropertyToID("_EnableDither");
 
-    [Tooltip("PS1Effect.mat material (Assets/Materials/Post Process/PS1Effect.mat).")]
+    [Tooltip("PS1Effect.mat material (Assets/_Project/Art/Materials/Post Process/PS1Effect.mat).")]
     [SerializeField] private Material _ps1Material;
 
     private void Awake()

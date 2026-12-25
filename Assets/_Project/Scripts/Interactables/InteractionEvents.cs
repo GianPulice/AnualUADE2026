@@ -3,6 +3,20 @@ using UnityEngine;
 
 public static class InteractionEvents
 {
+    /// <summary>
+    /// Static event state survives leaving Play mode when domain reload is disabled, leaving
+    /// listeners from the previous run hooked to destroyed objects. Same guard as PlayerEvents.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        OnTargetChanged = null;
+        OnInteracted = null;
+        OnInteractedAt = null;
+        OnPromptRefreshRequested = null;
+        OnGlobalMessage = null;
+    }
+
     public static event Action<IInteractable> OnTargetChanged;
     public static void TargetChanged(IInteractable newTarget) => OnTargetChanged?.Invoke(newTarget);
 

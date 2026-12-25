@@ -710,6 +710,35 @@ public class EscapeSequenceDirector : MonoBehaviour, IWinPresenter
     /// the turn to look (or from the eyes, <see cref="SO_EscapeSequenceConfig.RetryFromEyes"/>).</param>
     private async UniTaskVoid RunRevealAsync(CancellationToken token, bool retry = false)
     {
+        try
+        {
+            await PlayRevealAsync(token, retry);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by whatever ended or replaced it (a result, a retry, the test key, the
+            // director going away): each of those already gives back what the cinematic held.
+            return;
+        }
+        catch (Exception e)
+        {
+            // A throw mid-shot left the player frozen, the skip prompt up and a shot on the air.
+            // All of it is given back and the chase starts from here, so the run never hangs in a
+            // reveal nothing ends. A result that already ended it has cleaned up on its own.
+            Debug.LogException(e, this);
+            if (phase != Phase.Reveal) return;
+
+            CinematicState.SetHudHidden(false);
+            ResumeModuleTicks();
+        }
+
+        ReleaseShots();
+        FinishReveal();
+    }
+
+    /// <summary>The shots of <see cref="RunRevealAsync"/>, up to the handover (which it does).</summary>
+    private async UniTask PlayRevealAsync(CancellationToken token, bool retry)
+    {
         PlayerStateManager player = PlayerRegistry.Current;
         bool fromEyes = retry && config.RetryFromEyes;
 
@@ -853,9 +882,6 @@ public class EscapeSequenceDirector : MonoBehaviour, IWinPresenter
         // would jerk the view they just settled into.
         if (player != null && (skipRequested || !config.PanOnPlayerView))
             AimPlayerViewAt(player, hasNemesis ? actor.Body.position : farEnd);
-
-        ReleaseShots();
-        FinishReveal();
     }
 
     /// <summary>
@@ -1240,6 +1266,50 @@ public class EscapeSequenceDirector : MonoBehaviour, IWinPresenter
     /// </summary>
     private async UniTaskVoid RunEndingAsync(Action commit, CancellationToken token)
     {
+        try
+        {
+            await PlayEndingAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by whatever ended it (the director going away): it gave everything back.
+            return;
+        }
+        catch (Exception e)
+        {
+            // A throw mid-shot: what would have stayed up behind the win screen (the shot, its fog,
+            // the frozen player) is given back instead, and the win still goes through below. The
+            // module clock stays paused for the win, as on the normal path; the hand-over past the
+            // ending resumes it. A result that already ended it has cleaned up on its own.
+            Debug.LogException(e, this);
+            if (phase != Phase.Ending) return;
+
+            ReleaseShots();
+            CinematicState.SetHudHidden(false);
+            TearDownCinematic(releasePlayer: true);
+        }
+
+        // Standing wherever the run left them: the shot stays behind the win screen.
+        if (playerRunner != null) playerRunner.Stop();
+
+        // Only the skip prompt goes: the shot stays behind the win screen.
+        CinematicState.End();
+
+        // The run goes on past the gate (Zona 2): no win screen, so nothing of the ending stays up.
+        Action continuation = endingConfig == null || endingConfig.ContinuesPastEnding ? ContinuePastEnding : null;
+        if (continuation != null)
+        {
+            HandOverPastEnding();
+            continuation();
+            return;
+        }
+
+        commit();
+    }
+
+    /// <summary>The shots of <see cref="RunEndingAsync"/>, up to the win (which it commits).</summary>
+    private async UniTask PlayEndingAsync(CancellationToken token)
+    {
         PlayerStateManager player = PlayerRegistry.Current;
 
         BeginCinematic();
@@ -1348,23 +1418,6 @@ public class EscapeSequenceDirector : MonoBehaviour, IWinPresenter
         }
 
         await WaitOrSkip(config.EndingHoldSeconds, token);
-
-        // Standing wherever the run left them: the shot stays behind the win screen.
-        if (playerRunner != null) playerRunner.Stop();
-
-        // Only the skip prompt goes: the shot stays behind the win screen.
-        CinematicState.End();
-
-        // The run goes on past the gate (Zona 2): no win screen, so nothing of the ending stays up.
-        Action continuation = endingConfig == null || endingConfig.ContinuesPastEnding ? ContinuePastEnding : null;
-        if (continuation != null)
-        {
-            HandOverPastEnding();
-            continuation();
-            return;
-        }
-
-        commit();
     }
 
     /// <summary>

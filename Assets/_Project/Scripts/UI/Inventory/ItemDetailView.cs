@@ -100,6 +100,10 @@ public class ItemDetailView : MonoBehaviour
 
     private SO_InventoryItem currentItem;
 
+    // What the audio time label last showed, in whole seconds; -1 = nothing yet.
+    private int shownAudioSeconds = -1;
+    private int shownAudioTotal = -1;
+
     // ── Unity ─────────────────────────────────────────────────────────────────
 
     void Awake()
@@ -355,9 +359,15 @@ public class ItemDetailView : MonoBehaviour
     {
         if (audioTimeText == null || audioSource == null || audioSource.clip == null) return;
 
-        string current = FormatTime(audioSource.time);
-        string total = FormatTime(audioSource.clip.length);
-        audioTimeText.text = $"{current} / {total}";
+        // Runs every frame while a recording plays, but the label shows whole seconds: only build
+        // the three strings when one of the numbers on it actually changes.
+        int current = Mathf.FloorToInt(audioSource.time);
+        int total = Mathf.FloorToInt(audioSource.clip.length);
+        if (current == shownAudioSeconds && total == shownAudioTotal) return;
+        shownAudioSeconds = current;
+        shownAudioTotal = total;
+
+        audioTimeText.text = $"{FormatTime(current)} / {FormatTime(total)}";
     }
 
     private string FormatTime(float seconds)

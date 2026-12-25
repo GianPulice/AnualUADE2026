@@ -112,29 +112,73 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     private bool isCrouch = false;
     // crouch->stand was requested but a low ceiling was in the way; honoured the frame it clears.
     private bool wantsToStand = false;
+    // The shared lock: the capture's (OnCaptured, released by CheckpointManager's respawn) and every
+    // caller that writes IsDisabled directly. See IsDisabled.
     private bool isDisabled = false;
+
+    // Locks with an owner (SetLock / DisableKeepingCrouch(owner)): each is dropped only by its own
+    // owner, so one system's release never frees the player under another's shot.
+    private readonly HashSet<object> lockOwners = new HashSet<object>();
+
+    // An owner that is a destroyed Unity object can never release: dropped on the next Update.
+    private static readonly System.Predicate<object> IsDeadOwner =
+        owner => owner is UnityEngine.Object unityObject && unityObject == null;
+
     // Latched by DisableKeepingCrouch for the length of that one lock; see HoldsCrouchPose.
     private bool holdsCrouchPose = false;
 
     public bool IsInteracting { get => isInteracting; set => isInteracting = value; }
     public bool IsCrouch { get => isCrouch; set => isCrouch = value; }
+
+    /// <summary>
+    /// The player is locked: no movement, the FSM in Disabled. True while the shared lock is set OR
+    /// any owner holds one (<see cref="SetLock"/>).
+    ///
+    /// Writing it sets or clears the SHARED lock only — the capture's, and the one every older caller
+    /// takes with <c>IsDisabled = true / false</c>. Clearing it does not drop an owner's lock: that
+    /// is the point. <see cref="CheckpointManager"/> clears it at every respawn, and when the shared
+    /// lock was all there was, a module explosion's shot (or a reward box opening) that started while
+    /// the player lay captured lost its lock half-way through and the player got up mid-shot. Those
+    /// systems hold an owner's lock now, which only they release.
+    /// </summary>
     public bool IsDisabled
     {
-        get => isDisabled;
+        get => isDisabled || lockOwners.Count > 0;
         set
         {
             isDisabled = value;
             // The hold belongs to the lock that asked for it: the next lock (a capture) starts without.
-            if (!value) holdsCrouchPose = false;
+            if (!IsDisabled) holdsCrouchPose = false;
         }
     }
+
+    /// <summary>
+    /// Takes (<paramref name="locked"/> true) or gives back this owner's lock on the player — the same
+    /// lock as <see cref="IsDisabled"/>, but one nobody else can release: the player stays still while
+    /// any owner holds one or the shared lock is set. Idempotent per owner. The pattern of
+    /// <see cref="NemesisStateManager.SetExternalHold"/>. An owner that is a Unity object and is
+    /// destroyed without releasing is dropped on the next frame, so a lost release cannot lock the
+    /// player for good.
+    /// </summary>
+    public void SetLock(object owner, bool locked)
+    {
+        if (owner == null) return;
+
+        if (locked) lockOwners.Add(owner);
+        else lockOwners.Remove(owner);
+
+        if (!IsDisabled) holdsCrouchPose = false;
+    }
+
+    /// <summary>Whether <paramref name="owner"/> holds a lock on the player (<see cref="SetLock"/>).</summary>
+    public bool HoldsLock(object owner) => owner != null && lockOwners.Contains(owner);
 
     /// <summary>
     /// The player is locked and staying crouched on purpose, because <see cref="DisableKeepingCrouch"/>
     /// found no room to stand. <see cref="PlayerCrouchState"/> reads it to freeze in place instead of
     /// handing over to Disabled. False for every other lock.
     /// </summary>
-    public bool HoldsCrouchPose => isDisabled && holdsCrouchPose;
+    public bool HoldsCrouchPose => IsDisabled && holdsCrouchPose;
 
     // ── Hiding ──────────────────────────────────────────────────────────────────
     //
@@ -227,7 +271,7 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     /// True while the player cannot act: disabled (captured, wake-up, explosion) or lying down /
     /// getting up. The FSM states go to Disabled on this, not on <see cref="IsDisabled"/> alone.
     /// </summary>
-    public bool IsImmobilized => isDisabled || IsStandingUp;
+    public bool IsImmobilized => IsDisabled || IsStandingUp;
 
     // ── Stand-up animations ─────────────────────────────────────────────────────
     //
@@ -816,6 +860,10 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     }
     public override void Update()
     {
+        // A lock whose owner was destroyed without giving it back (see SetLock).
+        if (lockOwners.Count > 0 && lockOwners.RemoveWhere(IsDeadOwner) > 0 && !IsDisabled)
+            holdsCrouchPose = false;
+
         TickStandUp();
 
         // Control is back after a capture: the module timer runs again from here.
@@ -1304,10 +1352,25 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     /// </summary>
     public void DisableKeepingCrouch()
     {
-        if (isDisabled) return;
+        if (IsDisabled) return;
 
         holdsCrouchPose = isCrouch && !HasHeadroomToStand();
         isDisabled = true;
+    }
+
+    /// <summary>
+    /// The same, as <paramref name="owner"/>'s lock (<see cref="SetLock"/>): released with
+    /// <c>SetLock(owner, false)</c>, and by nobody else. Taken even when the player is already locked
+    /// (a capture lying on the floor), so the owner's shot keeps the player still for its whole length
+    /// whatever releases the other lock meanwhile; the crouch is only held when this lock is the one
+    /// that stops a free player, as above.
+    /// </summary>
+    public void DisableKeepingCrouch(object owner)
+    {
+        if (owner == null) return;
+
+        if (!IsDisabled) holdsCrouchPose = isCrouch && !HasHeadroomToStand();
+        lockOwners.Add(owner);
     }
 
     /// <summary>
@@ -1581,11 +1644,14 @@ public class PlayerStateManager : StateManager<PlayerStateManager.EPlayerState>
     /// The Nemesis grabbed the player. Per spec this is the ONLY thing the Nemesis is allowed to
     /// call directly — it must not reach into save/UI itself. Everything that happens next
     /// (checkpoint respawn, or the hard defeat fallback) reacts to PlayerEvents.OnPlayerCaptured
-    /// instead of being invoked from here.
+    /// instead of being invoked from here. With no CheckpointManager in the scene at all,
+    /// <see cref="CaptureDefeatFallback"/> reports the defeat, so the grab never freezes the game.
+    ///
+    /// Ignored while the player is locked by anything, an owner's lock included (a shot owns them).
     /// </summary>
     public void OnCaptured()
     {
-        if (isDisabled) return;
+        if (IsDisabled) return;
 
         // Caught again while still getting up: the new capture owns the player from here.
         EndStandUp();

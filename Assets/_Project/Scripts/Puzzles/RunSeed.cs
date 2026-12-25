@@ -54,6 +54,20 @@ public static class RunSeed
         }
     }
 
+    /// <summary>
+    /// Puts back the seed of a saved run (<see cref="SaveGame.ApplyLoadedRun"/>). Call after
+    /// <see cref="GameSession.BeginNewSession"/> (which drops the seed) and before the level loads,
+    /// so no puzzle has drawn from a fresh one yet. The puzzles' cached solutions follow on their own:
+    /// each one rebuilds when the seed it was drawn from is not the current one.
+    /// </summary>
+    public static void Restore(int value)
+    {
+        seed = value;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        Debug.Log($"[{nameof(RunSeed)}] Run seed restored from the save: {value}.");
+#endif
+    }
+
     private static void DropSeed() => seed = null;
 
     /// <summary>Static state survives leaving Play mode when domain reload is disabled.</summary>

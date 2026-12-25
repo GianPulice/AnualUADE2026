@@ -46,6 +46,12 @@ public class FieldOfView : MonoBehaviour
     [SerializeField] private SO_NemesisData nemesisData;
 
     private List<GameObject> visibleTargets;
+
+    // The sweep's broadphase results, reused: OverlapSphere allocated a new array every sweep.
+    // Grown (and named once) if a sweep ever fills it.
+    private Collider[] viewHits = new Collider[16];
+    private bool viewHitsGrowLogged;
+
     private GameObject lastKnownTarget;
     private float currentTimer = 0;
     private bool hasVisualTarget = false;
@@ -806,10 +812,10 @@ public class FieldOfView : MonoBehaviour
         // cone, which is what tells "behind a wall" from "not looking that way".
         bool anyInsideCone = false;
 
-        Collider[] targetsInViewRadius = Physics.OverlapSphere(eye, viewRange, targetMask);
-        for (int i = 0; i < targetsInViewRadius.Length; i++)
+        int hitCount = OverlapViewSphere(eye, viewRange);
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider candidate = targetsInViewRadius[i];
+            Collider candidate = viewHits[i];
 
             // Both cones, sampled at feet/centre/head. One call where this used to be a hand-rolled
             // double loop; see LineOfSight.CheckConeSampled for why the three samples and the
@@ -873,7 +879,7 @@ public class FieldOfView : MonoBehaviour
 
         hasVisualTarget = false;
 
-        bool anyInRange = targetsInViewRadius.Length > 0;
+        bool anyInRange = hitCount > 0;
         lastMiss = player == null && !anyInRange
             ? SightMiss.EReason.NoTarget
             : SightMiss.Classify(anyInRange, anyInsideCone, peripheralHit != null);
@@ -888,6 +894,27 @@ public class FieldOfView : MonoBehaviour
         peripheralContact = true;
         peripheralTarget = peripheralHit;
         peripheralCloseness = VisionZones.Closeness(peripheralDistance, viewRange);
+    }
+
+    /// <summary>
+    /// The sweep's broadphase into <see cref="viewHits"/>, with the same results OverlapSphere gave:
+    /// a full buffer may have dropped some, so it is doubled and the query run again.
+    /// </summary>
+    private int OverlapViewSphere(Vector3 eye, float viewRange)
+    {
+        int count = Physics.OverlapSphereNonAlloc(eye, viewRange, viewHits, targetMask);
+        while (count >= viewHits.Length)
+        {
+            viewHits = new Collider[viewHits.Length * 2];
+            if (!viewHitsGrowLogged)
+            {
+                viewHitsGrowLogged = true;
+                Debug.LogWarning($"[{nameof(FieldOfView)}] '{name}': more targets in view range than its " +
+                                 $"buffer held; grown to {viewHits.Length}. Check what is on the target mask.", this);
+            }
+            count = Physics.OverlapSphereNonAlloc(eye, viewRange, viewHits, targetMask);
+        }
+        return count;
     }
 
     /// <summary>

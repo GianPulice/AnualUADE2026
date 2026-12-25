@@ -87,6 +87,8 @@ public class NemesisGateEntrance : MonoBehaviour
     private SO_VisionFogConfig pushedFog;
     private VisionRangeController fog;
     private bool started;
+    private bool finishing;
+    private bool finished;
     private bool skipRequested;
     private int blowsLanded;
     private bool lightOnNemesis;
@@ -210,6 +212,51 @@ public class NemesisGateEntrance : MonoBehaviour
         {
             // Destroyed mid-run: OnDestroy gives the screen back.
         }
+        catch (Exception e)
+        {
+            // Any other throw would leave the screen taken and the Nemesis the actor's for good.
+            Debug.LogException(e, this);
+            FinishAfterError();
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Finish"/> after a throw mid-run. If the throw came from Finish itself (or Finish
+    /// throws again), at least the Nemesis goes back to its machine and the screen to the player.
+    /// </summary>
+    private void FinishAfterError()
+    {
+        if (finished) return;
+
+        if (!finishing)
+        {
+            try
+            {
+                Finish();
+                return;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e, this);
+                if (finished) return;
+            }
+        }
+
+        if (actor != null)
+        {
+            if (offMeshAgent != null) offMeshAgent.enabled = true;
+            offMeshAgent = null;
+            GiveArmsBack();
+            actor.Release();
+        }
+
+        SetNemesisLight(false);
+        CinematicState.SetHudHidden(false);
+        PopShotFog();
+        screen.End(this);
+
+        finished = true;
+        Finished?.Invoke();
     }
 
     private async UniTask<bool> WaitForScreenAsync(CancellationToken token)
@@ -299,6 +346,8 @@ public class NemesisGateEntrance : MonoBehaviour
     /// </summary>
     private void Finish()
     {
+        finishing = true;
+
         // A skip before the last blow still bursts the leaf: its pieces finish falling off screen.
         DentRemaining();
         gate.KnockOff(ImpactPoint());
@@ -326,6 +375,7 @@ public class NemesisGateEntrance : MonoBehaviour
         PopShotFog();
         screen.End(this);
 
+        finished = true;
         Finished?.Invoke();
     }
 

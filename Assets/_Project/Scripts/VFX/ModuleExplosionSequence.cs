@@ -47,8 +47,10 @@ public class ModuleExplosionSequence : MonoBehaviour, IGameOverPresenter, IModal
     /// <summary>The run-ending shot has been handed the run. Stays true: there is only one.</summary>
     private bool playingDefeat;
 
-    /// <summary>This component disabled the player, so it is the one that re-enables it.</summary>
-    private bool lockedPlayer;
+    /// <summary>The player this component holds a lock on (<see cref="PlayerStateManager.SetLock"/>),
+    /// or null. Kept apart from <see cref="player"/> so a player registering mid-shot does not get
+    /// the release meant for the one that was locked.</summary>
+    private PlayerStateManager lockedPlayer;
 
     private bool warnedNoSfx, warnedNoVfx, warnedNoBrain, warnedNoLed;
 
@@ -319,25 +321,28 @@ public class ModuleExplosionSequence : MonoBehaviour, IGameOverPresenter, IModal
 
     private void LockPlayer()
     {
-        // IsDisabled drives the FSM into PlayerDisabledState (no movement, locomotion cleared) and
+        // The lock drives the FSM into PlayerDisabledState (no movement, locomotion cleared) and
         // makes OnCaptured a no-op, so the Nemesis cannot start a respawn under the cinematic.
         //
-        // Only taken when it was free, and only then given back (UnlockPlayer): a player already
-        // disabled by something else (a capture, the wake-up) must not be freed by this shot.
-        if (player == null || player.IsDisabled) return;
+        // This component's OWN lock (PlayerStateManager.SetLock), taken even when the player is
+        // already locked by something else. It used to be the shared IsDisabled, taken only when the
+        // player was free: a shot that started while the player lay captured had no lock of its own,
+        // and the checkpoint respawn (which clears IsDisabled) got the player up mid-shot. An owner's
+        // lock is released only here, and releasing it frees nobody else's.
+        if (player == null || lockedPlayer != null) return;
 
         // Keeping the crouch when there is no room to stand: under a container or a duct the
         // standing capsule that Disabled restores would end up inside the ceiling, and the shot
-        // would play with the player pushed through the level. With room, this is IsDisabled = true.
-        player.DisableKeepingCrouch();
-        lockedPlayer = true;
+        // would play with the player pushed through the level. With room, a plain lock.
+        player.DisableKeepingCrouch(this);
+        lockedPlayer = player;
     }
 
     private void UnlockPlayer()
     {
-        if (!lockedPlayer) return;
-        lockedPlayer = false;
-        if (player != null) player.IsDisabled = false;
+        if (lockedPlayer == null) return;
+        lockedPlayer.SetLock(this, false);
+        lockedPlayer = null;
     }
 
     /// <returns>Seconds the effect lasts (0 when there is none).</returns>

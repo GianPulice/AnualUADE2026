@@ -33,6 +33,10 @@ public static class InteractionReach
 {
     public static IInteractionReach Current { get; private set; }
 
+    /// <summary>Domain reload may be disabled: drops a player left over from the previous run.</summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => Current = null;
+
     public static void Register(IInteractionReach reach) => Current = reach;
 
     /// <summary>Clears the slot only if it still holds <paramref name="reach"/>: a player destroyed

@@ -57,8 +57,18 @@ public class SaveData
     /// <summary>LEDGER.EXE: items retrieved and when, v2.</summary>
     public List<SavedRetrieved> retrieved = new List<SavedRetrieved>();
 
-    /// <summary>The Architect's clock when saved (seconds of the day), v2; 0 in v1 files = starts at 02:00.</summary>
+    /// <summary>The Architect's clock when saved (seconds of the day), v2; 0 in v1 files = the level starts at its own clockStart (01:00).</summary>
     public float clockSeconds;
+
+    /// <summary>
+    /// The run's <see cref="RunSeed"/>, so the puzzles a load has still to play keep the solutions
+    /// the run's clue notes already gave. Added within v2, no version bump: a file without it reads
+    /// with <see cref="hasRunSeed"/> false, and the loaded run draws a fresh seed, as it always did.
+    /// </summary>
+    public bool hasRunSeed;
+
+    /// <summary>Meaningful only with <see cref="hasRunSeed"/> (0 is a valid seed).</summary>
+    public int runSeed;
 }
 
 /// <summary>An item the ledger counts as retrieved, with the Architect's clock time (seconds of the day).</summary>
@@ -77,6 +87,7 @@ public class SavedModule
     /// <summary><see cref="ModuleStatus"/> by name.</summary>
     public string status = nameof(ModuleStatus.Inactive);
 
+    /// <summary>Seconds left on its timer. Read back only for an Active module: it resumes from here.</summary>
     public float timeRemaining;
     public float timerDuration;
 

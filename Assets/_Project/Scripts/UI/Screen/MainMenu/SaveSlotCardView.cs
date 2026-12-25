@@ -41,6 +41,8 @@ public class SaveSlotCardView : MonoBehaviour
     [SerializeField] private string _newText  = "[ new game ]";
     [Tooltip("The action on a card with a save while choosing which slot New Game overwrites.")]
     [SerializeField] private string _overwriteText = "[ overwrite ]";
+    [Tooltip("The action on a card whose file cannot be read (corrupt, newer version): shown, not clickable.")]
+    [SerializeField] private string _unavailableText = "[ unavailable ]";
 
     [Header("Resolved (won run)")]
     [Tooltip("Shown only on a resolved slot: the green RESOLVED block in the middle of the card.")]
@@ -127,9 +129,11 @@ public class SaveSlotCardView : MonoBehaviour
         if (_slotNumberLabel != null)
             _slotNumberLabel.text = $"// SLOT {data.SlotIndex:00}";
 
-        // Empty and resolved both look switched off: neither has a run to go back to.
+        // Empty and resolved both look switched off: neither has a run to go back to. So does an
+        // unreadable one, which cannot be started in either.
         SetPoweredOff(!data.IsLoadable);
         SetResolvedVisible(data.IsResolved);
+        if (_actionButton != null) _actionButton.interactable = !data.IsUnreadable;
 
         if (data.IsEmpty)
         {
@@ -140,6 +144,12 @@ public class SaveSlotCardView : MonoBehaviour
         if (data.IsResolved)
         {
             SetResolvedState(data);
+            return;
+        }
+
+        if (data.IsUnreadable)
+        {
+            SetUnreadableState(overwriteMode);
             return;
         }
 
@@ -178,6 +188,27 @@ public class SaveSlotCardView : MonoBehaviour
             if (pip != null) pip.color = Color.clear;
 
         SetDeleteVisible(false);
+        SetLastPlayed(false);
+    }
+
+    /// <summary>
+    /// A file is in the slot but cannot be read (corrupt, from a newer version): the card is taken,
+    /// switched off, and its action cannot be clicked, so nothing loads or overwrites it. Delete
+    /// still frees it (not while choosing a slot to overwrite).
+    /// </summary>
+    private void SetUnreadableState(bool overwriteMode)
+    {
+        if (_zoneLabel != null)         _zoneLabel.text         = "— unreadable save —";
+        if (_playTimeLabel != null)     _playTimeLabel.text     = "Play time  —";
+        if (_lastSavedLabel != null)    _lastSavedLabel.text    = "Saved  —";
+        if (_modulesLabel != null)      _modulesLabel.text      = "Modules  —";
+        if (_actionButtonLabel != null) _actionButtonLabel.text = _unavailableText;
+
+        SetPip(_pip1, ModuleSlotStatus.Inactive);
+        SetPip(_pip2, ModuleSlotStatus.Inactive);
+        SetPip(_pip3, ModuleSlotStatus.Inactive);
+
+        SetDeleteVisible(!overwriteMode);
         SetLastPlayed(false);
     }
 

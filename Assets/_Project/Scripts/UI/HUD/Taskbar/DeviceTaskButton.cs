@@ -86,8 +86,15 @@ public class DeviceTaskButton : MonoBehaviour
 
     private void Render(IReadOnlyList<ModuleRuntime> modules)
     {
-        view.SetValueColor(null);
+        // Worked out first and written once at the end: writing it twice a frame (reset, then set)
+        // would rebuild the text and the taskbar canvas every frame.
+        UIThemeRole? color = null;
+        try { RenderValue(modules, ref color); }
+        finally { view.SetValueColor(color); }
+    }
 
+    private void RenderValue(IReadOnlyList<ModuleRuntime> modules, ref UIThemeRole? color)
+    {
         if (inventoryOpen)
         {
             view.SetValue(null);
@@ -125,7 +132,7 @@ public class DeviceTaskButton : MonoBehaviour
 
         if (shown.Status == ModuleStatus.Exploded)
         {
-            view.SetValueColor(UIThemeRole.TimerCritical);
+            color = UIThemeRole.TimerCritical;
             return;
         }
 
@@ -140,9 +147,9 @@ public class DeviceTaskButton : MonoBehaviour
         // is accumulated because the pace keeps changing.
         blinkPhase = Mathf.Repeat(blinkPhase + feedConfig.ReadoutBlinkHz(shown, stage) * Time.unscaledDeltaTime, 1f);
         bool lit = blinkPhase < 0.5f;
-        view.SetValueColor(!lit ? (UIThemeRole?)null
-                         : stage >= 2 ? UIThemeRole.TimerCritical
-                         : UIThemeRole.TimerWarning);
+        color = !lit ? (UIThemeRole?)null
+              : stage >= 2 ? UIThemeRole.TimerCritical
+              : UIThemeRole.TimerWarning;
     }
 
     /// <summary>Tells the feed where this button is (viewport 0..1), when it moved.</summary>

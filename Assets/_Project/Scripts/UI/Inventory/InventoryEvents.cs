@@ -3,6 +3,22 @@ using UnityEngine;
 
 public class InventoryEvents : MonoBehaviour
 {
+    /// <summary>
+    /// Static event state survives leaving Play mode when domain reload is disabled, leaving
+    /// listeners from the previous run hooked to destroyed objects. Same guard as PlayerEvents.
+    /// LedgerModel hooks OnItemAdded again in AfterAssembliesLoaded, which runs after this.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        OnItemAdded = null;
+        OnItemAutoAdded = null;
+        OnItemRemoved = null;
+        OnItemSelected = null;
+        OnItemConsumed = null;
+        OnInventoryToggled = null;
+    }
+
     /// <summary>An item was added to the inventory (picked up from the world).</summary>
     public static event Action<SO_InventoryItem> OnItemAdded;
 

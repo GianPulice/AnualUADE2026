@@ -55,7 +55,12 @@ public class DevLevelKeys : MonoBehaviour
     /// <summary>Zona 2's hub respawn point, under ---- CHECKPOINTS ---- in Zona1.</summary>
     private const string Zone2HubPoint = "Respawn Hub Zona 2";
 
-    /// <summary>The real level: Zona1 + LevelUI. The name is misleading, see <c>build-no-test-content</c>.</summary>
+    /// <summary>
+    /// The real level: Zona1 + LevelUI. The name is misleading, see <c>build-no-test-content</c>:
+    /// despite "Test" in it, this is the label of the real level's group in the Scene List asset
+    /// (ScriptableObjects/Screen and Scenes), WIRED_Zona1_Blockout + LevelUI, the same label
+    /// MainMenuController starts a New Game with. It is not the Dev scene TestBlocking.unity.
+    /// </summary>
     private const string LevelGroup = "TestBlocking";
 
     /// <summary>TestAlesioPuzzle2 + LevelUI. The Nemesis testbed's group is "TestNemesis".</summary>

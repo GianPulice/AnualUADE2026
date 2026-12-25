@@ -9,9 +9,10 @@ using TMPro;
 /// <c>Application.targetFrameRate</c> + <c>QualitySettings.vSyncCount</c>).
 /// Note: <c>Screen.SetResolution</c> is a no-op in the Editor's Play Mode; test in a build.
 ///
-/// The dropdowns are populated in <see cref="Awake"/> with the serialized options
-/// (defaults from the <c>options_menu_v2_wired.html</c> wireframe). Edit from the Inspector
-/// to change the order or add resolutions.
+/// The dropdowns are populated in <see cref="Awake"/>. Resolution lists the display's own sizes
+/// from <see cref="ScreenSettingsApplier.AvailableResolutions"/>, the same list the model's index
+/// and the applier use; the rest use the serialized options (defaults from the
+/// <c>options_menu_v2_wired.html</c> wireframe).
 /// </summary>
 public class SettingsPanelScreenView : MonoBehaviour
 {
@@ -26,18 +27,6 @@ public class SettingsPanelScreenView : MonoBehaviour
     [SerializeField] private Toggle _toggleVSync;
 
     [Header("Dropdown options")]
-    [Tooltip("Available resolutions. The indices are persisted in SettingsModel.ResolutionIndex. " +
-             "Changing the order invalidates previous saves.")]
-    [SerializeField]
-    private string[] _resolutionOptions =
-    {
-        "1920 x 1080",
-        "2560 x 1440",
-        "3840 x 2160",
-        "1366 x 768",
-        "1280 x 720",
-    };
-
     [Tooltip("Window modes. The index maps to the FullScreenMode enum when connected. " +
              "Current order: Fullscreen = FullScreenWindow, Windowed = Windowed, " +
              "Borderless = FullScreenWindow. Nothing uses ExclusiveFullScreen: see " +
@@ -80,7 +69,7 @@ public class SettingsPanelScreenView : MonoBehaviour
     private void Awake()
     {
         // Populate BEFORE subscribing listeners to avoid spurious onValueChanged on init.
-        PopulateDropdown(_dropdownResolution, _resolutionOptions);
+        PopulateDropdown(_dropdownResolution, BuildResolutionOptions());
         PopulateDropdown(_dropdownWindowMode, _windowModeOptions);
         PopulateDropdown(_dropdownFPSLimit,   _fpsLimitOptions);
         PopulateDropdown(_dropdownGraphics,   _graphicsOptions);
@@ -114,6 +103,15 @@ public class SettingsPanelScreenView : MonoBehaviour
         if (_dropdownFPSLimit != null)   _dropdownFPSLimit.SetValueWithoutNotify(model.FPSLimit);
         if (_dropdownGraphics != null)   _dropdownGraphics.SetValueWithoutNotify(model.GraphicsQuality);
         if (_toggleVSync != null)        _toggleVSync.SetIsOnWithoutNotify(model.VSync);
+    }
+
+    private static string[] BuildResolutionOptions()
+    {
+        var sizes = ScreenSettingsApplier.AvailableResolutions;
+        var labels = new string[sizes.Count];
+        for (int i = 0; i < sizes.Count; i++)
+            labels[i] = ScreenSettingsApplier.FormatResolution(sizes[i]);
+        return labels;
     }
 
     private static void PopulateDropdown(TMP_Dropdown dropdown, string[] options)

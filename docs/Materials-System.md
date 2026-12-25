@@ -602,7 +602,9 @@ Los valores de `PS1Effect.mat` no son los defaults: hoy tiene, entre otros, `_Ji
 
 **Compatibilidad con el applier**: [`PS1EffectApplier.cs`](../Assets/_Project/Scripts/Rendering/PS1EffectApplier.cs) sigue funcionando sin cambios — escribe `_EnableScanlines` y `_EnableDither` como floats desde PlayerPrefs (`Settings_CRTScanlines` / `Settings_PSXDithering`), que ahora existen en el shader. Es el enganche con el toggle de accesibilidad de Options.
 
-### 7.2 `GlitchController.cs` — Glitch VHS aleatorio (NUEVO)
+### 7.2 `GlitchController.cs` — Glitch VHS aleatorio (BORRADO 2026-12-25)
+
+> **Este componente se borró**: no estaba en ninguna escena ni prefab y solo lo leía `UISignalStaticBurst`, que ahora frena su ráfaga por su cuenta cuando arriba de la pila de modales está Inventory, StabilizationCheck o DocumentReader. Lo de abajo queda como registro de lo que hacía, por si el glitch VHS vuelve. Las demás menciones de `GlitchController` en este documento son históricas.
 
 El spec §6.10 pide que la chromatic aberration sea parte de un **glitch VHS aleatorio**, no un efecto continuo. El controller pulsa `_ChromaticAberrationOffset` sobre `PS1Effect.mat`:
 

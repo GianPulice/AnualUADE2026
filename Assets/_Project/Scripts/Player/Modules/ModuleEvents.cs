@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 /// <summary>
 /// Static bus for module lifecycle events. The manager is the sole publisher; the HUD, the player,
@@ -9,6 +10,25 @@ using System;
 /// </summary>
 public static class ModuleEvents
 {
+    /// <summary>
+    /// Static event state survives leaving Play mode when domain reload is disabled, leaving
+    /// listeners from the previous run hooked to destroyed objects. <see cref="PenaltyPresenterActive"/>
+    /// too: a presentation destroyed without its OnDisable would keep ModuleManager from raising
+    /// the penalties in the next run. Same guard as PlayerEvents.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        OnStateChanged = null;
+        OnTimerTick = null;
+        OnTimeAdjusted = null;
+        OnExploded = null;
+        OnAllModulesExploded = null;
+        OnPenaltyApplied = null;
+        OnExplosionShown = null;
+        PenaltyPresenterActive = false;
+    }
+
     /// <summary>A module changed state (Inactive → Active → Resolved/Exploded).</summary>
     public static event Action<ModuleRuntime> OnStateChanged;
 

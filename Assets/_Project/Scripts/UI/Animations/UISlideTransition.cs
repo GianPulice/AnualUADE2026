@@ -80,6 +80,7 @@ public class UISlideTransition : MonoBehaviour
     private RectTransform rect;
     private Vector2 shownPos;              // authored visible position, captured in Awake
     private SlideDirection lastDirection;  // so auto-hide/SlideOut without a direction retracts the way it came in
+    private int alphaTweenId = -1;         // the CanvasGroup fade, which may run on another GameObject
 
     private void Awake()
     {
@@ -131,7 +132,8 @@ public class UISlideTransition : MonoBehaviour
         if (feedbackStyle) move.setOvershoot(feedbackOvershoot);
 
         if (fadeWithSlide && canvasGroup != null)
-            LeanTween.alphaCanvas(canvasGroup, 1f, inDuration).setIgnoreTimeScale(ignoreTimeScale);
+            alphaTweenId = LeanTween.alphaCanvas(canvasGroup, 1f, inDuration)
+                .setIgnoreTimeScale(ignoreTimeScale).uniqueId;
 
         if (autoHide)
             LeanTween.delayedCall(rect.gameObject, inDuration + visibleDuration, () => SlideOut(direction))
@@ -154,7 +156,8 @@ public class UISlideTransition : MonoBehaviour
             .setOnComplete(HandleHidden);
 
         if (fadeWithSlide && canvasGroup != null)
-            LeanTween.alphaCanvas(canvasGroup, 0f, outDuration).setIgnoreTimeScale(ignoreTimeScale);
+            alphaTweenId = LeanTween.alphaCanvas(canvasGroup, 0f, outDuration)
+                .setIgnoreTimeScale(ignoreTimeScale).uniqueId;
     }
 
     /// <summary>Retracts the way it came in (handy for closing without tracking the direction outside).</summary>
@@ -196,6 +199,13 @@ public class UISlideTransition : MonoBehaviour
     private void KillTweens()
     {
         if (rect != null) LeanTween.cancel(rect.gameObject); // cancels slide + auto-hide (same host)
+
+        // The fade lives on the canvasGroup's GameObject, which need not be the rect's: left
+        // running, an interrupted SlideOut kept fading a SlideIn back to 0. Cancelled by id so
+        // tweens other components run on that same object are left alone.
+        if (canvasGroup != null && alphaTweenId >= 0)
+            LeanTween.cancel(canvasGroup.gameObject, alphaTweenId);
+        alphaTweenId = -1;
     }
 
     private void OnDisable() => KillTweens();

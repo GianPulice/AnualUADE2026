@@ -68,6 +68,15 @@ public class SecurityCameraFeed : MonoBehaviour
     private int lastShownFrame = int.MinValue;
     private float liveSince;
 
+    // Domain reload may be off: feeds and the text owner from the last Play must not survive into
+    // this one. Every live feed re-registers from its own OnEnable.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        Feeds.Clear();
+        textOwner = null;
+    }
+
     /// <summary>The FEED button's name while this camera is on the air; empty = the button keeps its own.</summary>
     public string TaskbarName => taskbarName;
 
@@ -128,7 +137,8 @@ public class SecurityCameraFeed : MonoBehaviour
     public void PushGlobals()
     {
         bool playing = Application.isPlaying;
-        float now = playing ? Time.time : Time.realtimeSinceStartup;
+        // Unscaled, like PlayerCameraFeed: under pause the cut-in noise still settles.
+        float now = playing ? Time.unscaledTime : Time.realtimeSinceStartup;
 
         int frame = Time.frameCount;
         if (frame != lastShownFrame)

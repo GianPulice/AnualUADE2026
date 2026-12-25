@@ -7,7 +7,10 @@ public class PauseManagerUI : BaseScreenController<PauseView, EmptyScreenModel>,
     [Tooltip("We need the event channel to exit correctly to the Main Menu")]
     [SerializeField] private ScreenEventChannel screenChannel;
 
-    private bool _isTransitioning;
+    private bool _isTransitioning;   // An ApplyRequestedState loop is running.
+    private bool _wantsOpen;         // Latest state PauseManager asked for.
+    private bool _isOpen;            // State the menu is in (or fading towards).
+    private bool _ignorePauseEvents; // Set by HandleMainMenu while it unpauses on its own.
 
     // -- IModalUI --
     public string ModalId => "Pause";
@@ -60,18 +63,15 @@ public class PauseManagerUI : BaseScreenController<PauseView, EmptyScreenModel>,
     }
     private void HandlePauseStateChanged(PauseState state)
     {
-        if (_isTransitioning) return;
+        if (_ignorePauseEvents) return;
 
-        if (state == PauseState.Paused)
-        {
-            UISounds.Play(UISounds.PauseOpen);
-            OpenSafe().Forget();
-        }
-        else
-        {
-            UISounds.Play(UISounds.PauseClose);
-            CloseSafe().Forget();
-        }
+        // Only the latest request is stored. Dropping the ones that arrived during the 0.3 s fade
+        // (the old behaviour) let a double ESC leave the menu up while the game was unpaused,
+        // still holding UIStateManager's pause, with Continue doing nothing.
+        _wantsOpen = state == PauseState.Paused;
+        if (_isTransitioning) return;   // The running loop picks it up when its fade ends.
+
+        ApplyRequestedState().Forget();
     }
 
     protected override void OnBeforeOpen()
@@ -86,18 +86,36 @@ public class PauseManagerUI : BaseScreenController<PauseView, EmptyScreenModel>,
         view.ResetButtonStates();
     }
 
-    private async UniTaskVoid OpenSafe()
+    /// <summary>
+    /// Opens or closes until the menu matches the latest requested state: a request that lands
+    /// mid-fade is applied as soon as that fade ends, and one that cancels out (ESC twice) ends
+    /// where it started.
+    /// </summary>
+    private async UniTaskVoid ApplyRequestedState()
     {
         _isTransitioning = true;
-        await Open();
-        _isTransitioning = false;
-    }
-
-    private async UniTaskVoid CloseSafe()
-    {
-        _isTransitioning = true;
-        await Close();
-        _isTransitioning = false;
+        try
+        {
+            while (this != null && _wantsOpen != _isOpen)
+            {
+                if (_wantsOpen)
+                {
+                    _isOpen = true;
+                    UISounds.Play(UISounds.PauseOpen);
+                    await Open();
+                }
+                else
+                {
+                    _isOpen = false;
+                    UISounds.Play(UISounds.PauseClose);
+                    await Close();
+                }
+            }
+        }
+        finally
+        {
+            _isTransitioning = false;
+        }
     }
 
     // ── Reaction to the UI buttons ───────────────────────────
@@ -127,9 +145,9 @@ public class PauseManagerUI : BaseScreenController<PauseView, EmptyScreenModel>,
     private void HandleMainMenu()
     {
         // The flag stops HandlePauseStateChanged: the RequestUnpause calls below would fire a
-        // CloseSafe() that competes with CloseAll(). It is released at the end of the method,
+        // close that competes with CloseAll(). It is released at the end of the method,
         // once those events have already gone through — leaving it true hung the pause forever.
-        _isTransitioning = true;
+        _ignorePauseEvents = true;
 
         // Close any leftover modal (sequence panel, etc.) before exiting.
         if (UIStateManager.Exists) UIStateManager.Instance.CloseAll();
@@ -142,7 +160,7 @@ public class PauseManagerUI : BaseScreenController<PauseView, EmptyScreenModel>,
         else
             Debug.LogError("[PauseManagerUI] The ScreenEventChannel is not assigned.");
 
-        _isTransitioning = false;
+        _ignorePauseEvents = false;
     }
 
 }

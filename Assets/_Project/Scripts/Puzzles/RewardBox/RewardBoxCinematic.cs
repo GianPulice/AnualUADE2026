@@ -1,33 +1,61 @@
-using System.Collections;
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 using Unity.Cinemachine;
 using UnityEngine;
 
 /// <summary>
 /// The screen side of a reward box opening: everything that has to be taken when the shot starts
-/// and given back, exactly once, when it ends — the player's control, the camera, the fog's centre,
-/// the camera blend and the Nemesis.
+/// and given back, exactly once, when it ends — the player's control, the module clock, the camera,
+/// the fog's centre, the camera blend and the Nemesis.
 ///
 /// The same shape as <see cref="EscapeSequenceDirector"/>'s Begin/EndCinematic, kept small:
-///   • the player is frozen only if it was free, and only that player is released;
+///   • the player is frozen with this cinematic's own lock (<see cref="PlayerStateManager.SetLock"/>),
+///     so whatever else locks or frees the player meanwhile (a checkpoint respawn clears the shared
+///     IsDisabled) neither releases it early nor is released by it;
+///   • the module countdown is paused for the length of the shot (<see cref="ModuleManager.PauseTicking"/>,
+///     a counted request, given back once in <see cref="End"/>): the player cannot act while it
+///     plays, so its seconds are not theirs to lose;
 ///   • <see cref="CinematicState"/> turns look input off and shows the skip prompt;
 ///   • the shot is an <see cref="EscapeShotCamera"/> (any shot will do: it only goes live and locks
-///     on a point), every cut is a hard cut, and the blend comes back two frames later;
+///     on a point), every cut is a hard cut, and the blend comes back two frames later — on the
+///     player loop, not on the host, so a host switched off in those two frames cannot leave the
+///     brain on Cut for good;
 ///   • the fog is measured from the shot, so the box is seen through the same fog as the gameplay
 ///     and its light and beacon carry it (WIR-040 for why not from the player);
 ///   • an active Nemesis is held where it stands (<see cref="NemesisStateManager.SetExternalHold"/>,
 ///     the Director's staged-entrance hold) with its stuck watchdog off. One that something else is
 ///     already holding is left alone, so this never releases someone else's hold.
+///
+/// Every host ends it on every way out (<see cref="PuzzleRewardBox"/> on the skip, the end and its
+/// OnDisable; <see cref="NemesisGateEntrance"/> on its finish, an error and OnDestroy), which is what
+/// keeps the lock and the clock pause balanced.
 /// </summary>
 public sealed class RewardBoxCinematic
 {
     private PlayerStateManager lockedPlayer;
+    private ModuleManager pausedModules;
     private EscapeShotCamera liveShot;
     private VisionRangeController fog;
     private Transform fogCentre;
     private CinemachineBrain brain;
     private CinemachineBlendDefinition previousBlend;
     private readonly List<NemesisStateManager> heldNemeses = new List<NemesisStateManager>();
+
+    // The blend put back two frames after an End, at most one in flight, shared by every cinematic:
+    // a Begin inside those two frames would otherwise read Cut as "the blend before the shot" and,
+    // at its own End, put Cut back for good. It takes the pending blend over instead.
+    private static CinemachineBrain pendingBrain;
+    private static CinemachineBlendDefinition pendingBlend;
+    private static CancellationTokenSource pendingRestore;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        pendingBrain = null;
+        pendingBlend = default;
+        pendingRestore = null;
+    }
 
     public bool IsPlaying { get; private set; }
 
@@ -59,10 +87,14 @@ public sealed class RewardBoxCinematic
         PlayerStateManager player = PlayerRegistry.Current;
         if (shot == null || player == null) return false;
 
-        if (!player.IsDisabled)
+        // This cinematic's own lock, released only in End.
+        player.SetLock(this, true);
+        lockedPlayer = player;
+
+        if (ModuleManager.Exists)
         {
-            player.IsDisabled = true;
-            lockedPlayer = player;
+            pausedModules = ModuleManager.Instance;
+            pausedModules.PauseTicking();
         }
 
         CinematicState.Begin(skippable, skipPromptText);
@@ -71,7 +103,7 @@ public sealed class RewardBoxCinematic
         brain = CinemachineBrain.ActiveBrainCount > 0 ? CinemachineBrain.GetActiveBrain(0) : null;
         if (brain != null)
         {
-            previousBlend = brain.DefaultBlend;
+            previousBlend = BlendBeforeCut(brain);
             brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
         }
 
@@ -87,8 +119,9 @@ public sealed class RewardBoxCinematic
         return true;
     }
 
-    /// <summary>Gives everything back. <paramref name="host"/> runs the blend restore two frames
-    /// later; a host that is being disabled restores it at once.</summary>
+    /// <summary>Gives everything back. The blend comes back two frames later, on the player loop (see
+    /// the class notes); with a <paramref name="host"/> that is null or being disabled it comes back
+    /// at once, as before.</summary>
     public void End(MonoBehaviour host)
     {
         if (!IsPlaying) return;
@@ -104,14 +137,23 @@ public sealed class RewardBoxCinematic
         ReleaseNemeses();
         CinematicState.End();
 
-        if (lockedPlayer != null) lockedPlayer.IsDisabled = false;
+        if (lockedPlayer != null) lockedPlayer.SetLock(this, false);
         lockedPlayer = null;
+
+        // Only on the manager that took the request: a manager that went (and a new one since) owes
+        // this cinematic nothing.
+        if (pausedModules != null) pausedModules.ResumeTicking();
+        pausedModules = null;
 
         // Put back after the brain has made the cut back to gameplay, or that cut would blend.
         if (brain != null)
         {
-            if (host != null && host.isActiveAndEnabled) host.StartCoroutine(RestoreBlendLater(brain, previousBlend));
-            else brain.DefaultBlend = previousBlend;
+            if (host != null && host.isActiveAndEnabled) ScheduleBlendRestore(brain, previousBlend);
+            else
+            {
+                FlushPendingRestore();
+                brain.DefaultBlend = previousBlend;
+            }
         }
         brain = null;
     }
@@ -144,10 +186,67 @@ public sealed class RewardBoxCinematic
         heldNemeses.Clear();
     }
 
-    private static IEnumerator RestoreBlendLater(CinemachineBrain target, CinemachineBlendDefinition blend)
+    // ── Blend restore ──────────────────────────────────────────────────────────────
+
+    /// <summary>The blend to put back when this shot ends: the one a restore still in flight on the
+    /// same brain was going to put back (taken over, and that restore dropped), else the brain's own.</summary>
+    private static CinemachineBlendDefinition BlendBeforeCut(CinemachineBrain target)
     {
-        yield return null;
-        yield return null;
-        if (target != null) target.DefaultBlend = blend;
+        if (pendingRestore != null && pendingBrain == target)
+        {
+            CinemachineBlendDefinition blend = pendingBlend;
+            CancelPendingRestore();
+            return blend;
+        }
+
+        // A restore in flight on another brain: done now, it has nothing to do with this one.
+        FlushPendingRestore();
+        return target.DefaultBlend;
+    }
+
+    private static void ScheduleBlendRestore(CinemachineBrain target, CinemachineBlendDefinition blend)
+    {
+        FlushPendingRestore();
+
+        pendingBrain = target;
+        pendingBlend = blend;
+        pendingRestore = CancellationTokenSource.CreateLinkedTokenSource(target.GetCancellationTokenOnDestroy());
+        RestoreBlendLater(pendingRestore).Forget();
+    }
+
+    /// <summary>Two frames on, the blend goes back. Tied to the brain (destroyed: nothing to restore)
+    /// and to nothing else, so no host being switched off can stop it.</summary>
+    private static async UniTaskVoid RestoreBlendLater(CancellationTokenSource restore)
+    {
+        bool cancelled = await UniTask.DelayFrame(2, PlayerLoopTiming.Update, restore.Token)
+                                      .SuppressCancellationThrow();
+
+        if (!cancelled && pendingRestore == restore && pendingBrain != null)
+            pendingBrain.DefaultBlend = pendingBlend;
+
+        if (pendingRestore == restore)
+        {
+            pendingRestore = null;
+            pendingBrain = null;
+        }
+        restore.Dispose();
+    }
+
+    /// <summary>A restore in flight is applied now and dropped.</summary>
+    private static void FlushPendingRestore()
+    {
+        if (pendingRestore == null) return;
+        if (pendingBrain != null) pendingBrain.DefaultBlend = pendingBlend;
+        CancelPendingRestore();
+    }
+
+    /// <summary>A restore in flight is dropped without being applied (its own task disposes it).</summary>
+    private static void CancelPendingRestore()
+    {
+        if (pendingRestore == null) return;
+        CancellationTokenSource restore = pendingRestore;
+        pendingRestore = null;
+        pendingBrain = null;
+        restore.Cancel();
     }
 }

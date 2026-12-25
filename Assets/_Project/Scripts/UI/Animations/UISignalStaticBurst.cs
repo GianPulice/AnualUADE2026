@@ -21,14 +21,20 @@ using UnityEngine.UI;
 /// reach the asset on disk — but they are still restored when the burst ends, and on disable, or a
 /// burst cut short would leave the tube torn for good.
 ///
-/// Runs on unscaled time (the menu may sit at timeScale 0) and obeys the player's VHS Glitch setting —
-/// the same key <see cref="GlitchController"/> reads, so one toggle switches off every signal effect.
+/// Runs on unscaled time (the menu may sit at timeScale 0) and obeys the player's VHS Glitch setting
+/// (PlayerPrefs <c>Settings_VHSGlitch</c>, see KEY_GLITCH — on unless something writes 0).
 /// </summary>
 [AddComponentMenu("WIRED/UI Animations/UI Signal Static Burst")]
 public class UISignalStaticBurst : MonoBehaviour
 {
-    // Same key as GlitchController and SettingsModel.
+    // PlayerPrefs int, 1 = on (the default when the key is missing), 0 = off. Nothing writes it yet:
+    // there is no VHS Glitch toggle in the Settings screen, so until one is added (it needs the
+    // settings prefab) the burst is always on. A toggle only has to write this key and raise
+    // SettingsModel.OnSettingsApplied; this component picks it up from there.
     private const string KEY_GLITCH = "Settings_VHSGlitch";
+
+    // IModalUI.ModalId of the screens a burst never lands on (inventory, skill check, document).
+    private static readonly string[] HoldBackModalIds = { "Inventory", "StabilizationCheck", "DocumentReader" };
 
     private static readonly int PropGlitchChance    = Shader.PropertyToID("_GlitchChance");
     private static readonly int PropGlitchAmount    = Shader.PropertyToID("_GlitchAmount");
@@ -131,8 +137,10 @@ public class UISignalStaticBurst : MonoBehaviour
             return;
         }
 
-        // The same flag that holds the world's glitch back during inventory / skill check / examine.
-        if (GlitchController.SuspendTriggering) return;
+        // Held back while the player is reading or doing something precise: the inventory, the
+        // skill check, a document. Only the top modal counts, so a pause menu opened over one of
+        // them gets its static back. The timer keeps running and the burst lands once it closes.
+        if (IsHeldBackByModal()) return;
         if (now < nextBurstAt) return;
 
         BeginBurst(now);
@@ -198,6 +206,21 @@ public class UISignalStaticBurst : MonoBehaviour
     {
         allowed = PlayerPrefs.GetInt(KEY_GLITCH, 1) != 0;
         if (!allowed) EndBurst();
+    }
+
+    private static bool IsHeldBackByModal()
+    {
+        if (!UIStateManager.Exists) return false;
+
+        IModalUI top = UIStateManager.Instance.Peek();
+        if (top == null) return false;
+
+        string id = top.ModalId;
+        for (int i = 0; i < HoldBackModalIds.Length; i++)
+        {
+            if (HoldBackModalIds[i] == id) return true;
+        }
+        return false;
     }
 
     // -- The tube -------------------

@@ -13,8 +13,8 @@ using UnityEngine;
 ///   • The slot is written only when the player reaches the start of a level through the real path
 ///     (<see cref="ReachLevel"/>: Zona 2, at the end of the escape). Never in the first level, never
 ///     during a level, so a save always starts its level from the top.
-///   • Reaching a level empties the inventory: nothing found in one level travels to the next, the
-///     same rule <see cref="LevelTransition"/> applies between scenes.
+///   • The inventory travels with the player (design decision, 18/12): reaching a level keeps what
+///     is carried, and the save keeps it with LEDGER.EXE's record (<see cref="ReachLevel"/>).
 ///   • Losing the run (Lose or GameOver) deletes the slot the moment the loss is reported, before
 ///     the defeat cinematic, so closing the game on it cannot keep the save. A Retry then starts the
 ///     first level again, in the same slot, with no save until the next level is reached.
@@ -24,11 +24,15 @@ using UnityEngine;
 ///     after a loss. New Game prefers a truly empty slot, then a resolved one.
 ///   • A new run takes its slot whole: whatever the slot held (a resolved run, or a save the player
 ///     chose to overwrite) is deleted when the run begins (<see cref="BeginNewRun"/>).
+///   • A file that is there but cannot be read (corrupt, from a newer version) is never an empty
+///     slot (<see cref="SaveSlotState.Unreadable"/>): New Game never takes it and a run never
+///     overwrites it. Only the delete button clears it.
 ///
-/// Loading restores the managers that live in the Data scene (modules, puzzles, inventory, play
-/// time) before the level scene is pushed, so every Awake and Start of the level already sees the
-/// restored run; the level's entry point then moves the player onto itself
-/// (<see cref="TryConsumePendingSpawn"/>) and the opening cinematic is skipped (<see cref="SkipsLevelIntro"/>).
+/// Loading restores the managers that live in the Data scene (modules, an Active one with its time
+/// left; puzzles, inventory, play time, the run seed) before the level scene is pushed, so every
+/// Awake and Start of the level already sees the restored run; the level's entry point then moves
+/// the player onto itself (<see cref="TryConsumePendingSpawn"/>) and the opening cinematic is
+/// skipped (<see cref="SkipsLevelIntro"/>).
 /// </summary>
 public static class SaveGame
 {
@@ -96,6 +100,12 @@ public static class SaveGame
     /// <summary>Any valid file in the slot, a resolved one included (the menu shows those too).</summary>
     public static bool TryReadSlot(int slotIndex, out SaveData data) => SaveFileStore.TryRead(slotIndex, out data);
 
+    /// <summary>
+    /// Empty, a save, or a file that cannot be read (<see cref="SaveSlotState"/>). <paramref name="data"/>
+    /// is set only for a readable one.
+    /// </summary>
+    public static SaveSlotState ReadSlotState(int slotIndex, out SaveData data) => SaveFileStore.Read(slotIndex, out data);
+
     /// <summary>A save that can be loaded: a valid file that is not resolved.</summary>
     public static bool HasSave(int slotIndex) => SaveFileStore.TryRead(slotIndex, out SaveData data) && !data.resolved;
 
@@ -113,15 +123,17 @@ public static class SaveGame
     /// <summary>
     /// The slot New Game takes (1..slotCount): the first with nothing in it, else the first resolved
     /// one (a won run frees its slot, as a lost one does). <see cref="NoSlot"/> when every slot holds
-    /// a save that can still be loaded.
+    /// a save that can still be loaded or a file that cannot be read (never taken: it may be a newer
+    /// version's save).
     /// </summary>
     public static int FindFirstEmptySlot(int slotCount)
     {
         int firstResolved = NoSlot;
         for (int i = 1; i <= slotCount; i++)
         {
-            if (!SaveFileStore.TryRead(i, out SaveData data)) return i;
-            if (data.resolved && firstResolved == NoSlot) firstResolved = i;
+            SaveSlotState state = SaveFileStore.Read(i, out SaveData data);
+            if (state == SaveSlotState.Empty) return i;
+            if (state == SaveSlotState.Readable && data.resolved && firstResolved == NoSlot) firstResolved = i;
         }
         return firstResolved;
     }
@@ -132,6 +144,8 @@ public static class SaveGame
     /// A new run in this slot, from the first level. Call after <see cref="GameSession.BeginNewSession"/>.
     /// The slot is the new run's from now on: whatever it held (a resolved run, or a save the player
     /// confirmed to overwrite) is deleted here. Nothing new is written until the next level is reached.
+    /// A slot whose file cannot be read is refused: the run plays without a slot rather than
+    /// overwrite it.
     /// </summary>
     public static void BeginNewRun(int slotIndex)
     {
@@ -139,7 +153,15 @@ public static class SaveGame
         SkipsLevelIntro = false;
         pendingSpawnLevelId = null;
 
-        if (ActiveSlot != NoSlot && SaveFileStore.TryRead(ActiveSlot, out SaveData previous))
+        // NoSlot reads as Empty.
+        SaveSlotState state = SaveFileStore.Read(ActiveSlot, out SaveData previous);
+        if (state == SaveSlotState.Unreadable)
+        {
+            Debug.LogError($"[{nameof(SaveGame)}] Slot {ActiveSlot} holds a file that cannot be read: it is " +
+                           "kept, and this run will not be saved.");
+            ActiveSlot = NoSlot;
+        }
+        else if (state == SaveSlotState.Readable)
         {
             Debug.Log($"[{nameof(SaveGame)}] Slot {ActiveSlot} held a {(previous.resolved ? "resolved run" : "save")}: " +
                       "replaced by the new run.");
@@ -167,6 +189,9 @@ public static class SaveGame
         pendingSpawnLevelId = data.levelId;
         RememberLastPlayed(ActiveSlot);
 
+        // First: nothing has drawn a solution yet (the session reset dropped the seed and the level
+        // is not loaded), so every puzzle of the level draws from the run's own seed.
+        RestoreRunSeed(data);
         RestoreModules(data);
         RestorePuzzles(data);
 
@@ -235,7 +260,7 @@ public static class SaveGame
     {
         if (!SaveFileStore.IsValidSlot(slotIndex)) return false;
 
-        bool hadFile = TryReadSlot(slotIndex, out _);
+        bool hadFile = SaveFileStore.Read(slotIndex, out _) != SaveSlotState.Empty;
         if (!SaveFileStore.Delete(slotIndex)) return false;
 
         if (hadFile)
@@ -285,7 +310,7 @@ public static class SaveGame
         if (ModuleManager.Exists)
         {
             data.playTimeSeconds = ModuleManager.Instance.SessionTime;
-            data.modules = CaptureModules(warnActive: false);
+            data.modules = CaptureModules();
         }
 
         if (!SaveFileStore.Write(ActiveSlot, data)) return;
@@ -308,7 +333,7 @@ public static class SaveGame
         if (ModuleManager.Exists)
         {
             data.playTimeSeconds = ModuleManager.Instance.SessionTime;
-            data.modules = CaptureModules(warnActive: true);
+            data.modules = CaptureModules();
         }
 
         if (PuzzleStateManager.Exists)
@@ -317,6 +342,9 @@ public static class SaveGame
         if (InventoryManager.Exists) data.carriedItems = InventoryManager.Instance.GetItemIDs();
         LedgerModel.Snapshot(data.discoveredZones, data.retrieved);
         data.clockSeconds = TaskbarClock.NowSeconds;
+
+        data.hasRunSeed = true;
+        data.runSeed = RunSeed.Value;
 
         return data;
     }
@@ -343,6 +371,14 @@ public static class SaveGame
         if (data.clockSeconds > 0f) TaskbarClock.ResumeAt(data.clockSeconds);
     }
 
+    // A file from before the seed was saved has none: the run draws a new one, as it always did.
+    private static void RestoreRunSeed(SaveData data)
+    {
+        if (data.hasRunSeed) RunSeed.Restore(data.runSeed);
+        else Debug.Log($"[{nameof(SaveGame)}] Slot {data.slotIndex} has no run seed (an older save): the " +
+                       "puzzles still to play draw new solutions.");
+    }
+
     private static void RestoreModules(SaveData data)
     {
         if (!ModuleManager.Exists)
@@ -357,7 +393,7 @@ public static class SaveGame
             if (saved == null || string.IsNullOrWhiteSpace(saved.moduleId)) continue;
 
             ModuleStatus status = saved.Status;
-            if (status != ModuleStatus.Resolved && status != ModuleStatus.Exploded) continue;
+            if (status == ModuleStatus.Inactive) continue;
 
             if (ModuleManager.Instance.GetRuntime(saved.moduleId) == null)
             {
@@ -368,6 +404,14 @@ public static class SaveGame
 
             // A restore, not progress: no explosion, no penalty event, no GameOver check. The player
             // picks the penalties up from the manager in its own Start.
+            if (status == ModuleStatus.Active)
+            {
+                // Back running with the time it had left. It only ticks once the player is in the
+                // level, and the HUD and the camera feed pick it up from the manager, as at any start.
+                ModuleManager.Instance.RestoreActiveModule(saved.moduleId, saved.timeRemaining);
+                continue;
+            }
+
             ModuleManager.Instance.RestoreModuleState(saved.moduleId, status);
         }
 
@@ -388,18 +432,13 @@ public static class SaveGame
         PuzzleStateManager.Instance.RestoreSnapshot(data.puzzles.ToSnapshot());
     }
 
-    // The modules as the manager has them now. warnActive: at a save point a running module is worth a
-    // warning (it loads as not started); at a win it is not.
-    private static List<SavedModule> CaptureModules(bool warnActive)
+    // The modules as the manager has them now. An Active one keeps its time left: it loads running.
+    private static List<SavedModule> CaptureModules()
     {
         List<SavedModule> modules = new List<SavedModule>();
         foreach (ModuleRuntime runtime in ModuleManager.Instance.GetAllModules())
         {
             if (runtime == null || runtime.Data == null) continue;
-
-            if (warnActive && runtime.Status == ModuleStatus.Active)
-                Debug.LogWarning($"[{nameof(SaveGame)}] Module '{runtime.ModuleID}' is Active at the save " +
-                                 "point: it will load as not started (only Resolved / Exploded restore).");
 
             modules.Add(new SavedModule
             {

@@ -17,6 +17,7 @@ public class SequencePanelUIController
 
     private bool _isOpen;
     private bool _isTransitioning;
+    private bool _closeQueued;   // A close requested while the panel was still fading in.
 
     public bool IsOpen => _isOpen;
 
@@ -148,11 +149,27 @@ public class SequencePanelUIController
         _isTransitioning = true;
         await base.Open();
         _isTransitioning = false;
+
+        // A close asked for during the fade-in runs now instead of being lost.
+        if (_closeQueued)
+        {
+            _closeQueued = false;
+            CloseSafe().Forget();
+        }
     }
 
     private async UniTaskVoid CloseSafe()
     {
-        if (_isTransitioning) return;
+        if (!_isOpen) return;   // Already closed, or already fading out.
+
+        if (_isTransitioning)
+        {
+            // _isOpen is set before the fade-in and cleared before the fade-out, so only an
+            // opening panel gets here: close it once it has finished opening.
+            _closeQueued = true;
+            return;
+        }
+
         _isTransitioning = true;
         await base.Close();
         _isTransitioning = false;

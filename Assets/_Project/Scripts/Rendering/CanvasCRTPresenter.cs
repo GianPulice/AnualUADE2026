@@ -20,7 +20,10 @@ using UnityEngine.UI;
 ///   - Clicks must land where things are seen, not where they sit in the texture: that is
 ///     <see cref="CRTWarpedRaycaster"/>, which asks <see cref="TryUnwarp"/>.
 ///   - Nothing renders while <see cref="content"/> is hidden, or while <see cref="visibility"/> is at
-///     alpha 0, so a closed inventory — or a result screen waiting at alpha 0 — costs nothing.
+///     alpha 0, so a closed inventory — or a result screen waiting at alpha 0 — costs nothing. After
+///     <see cref="ReleaseDelay"/> seconds hidden the screen-sized texture is released too (eleven
+///     presenters would otherwise hold ~16 MB each at 1080p forever) and rebuilt on the next show,
+///     before the camera is switched back on.
 /// </summary>
 [RequireComponent(typeof(Canvas))]
 [DisallowMultipleComponent]
@@ -52,6 +55,10 @@ public class CanvasCRTPresenter : MonoBehaviour
 
     private static readonly int PropWarp = Shader.PropertyToID("_WarpStrength");
 
+    // Unscaled seconds hidden before the texture goes. Long enough that toggling a menu, or a fade
+    // that dips to alpha 0 for a moment, never reallocates it.
+    private const float ReleaseDelay = 5f;
+
     // Far from anything the world camera could see; the canvas follows its camera there.
     private static readonly Vector3 CameraPosition = new Vector3(0f, -10000f, 0f);
 
@@ -61,6 +68,7 @@ public class CanvasCRTPresenter : MonoBehaviour
     private RawImage screen;
     private Image backdrop;
     private RenderTexture target;
+    private float hiddenSince = -1f;
     private bool built;
 
     /// <summary>True while the canvas is shown through the tube — and so is warped.</summary>
@@ -108,6 +116,9 @@ public class CanvasCRTPresenter : MonoBehaviour
 
         SetPresenting(false);
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        // Back to a plain overlay, nothing reads the texture; OnEnable's Refresh rebuilds it.
+        ReleaseTarget();
+        hiddenSince = -1f;
     }
 
     private void LateUpdate() => Refresh();
@@ -154,12 +165,32 @@ public class CanvasCRTPresenter : MonoBehaviour
 
         bool show = (content == null || content.activeInHierarchy) &&
                     (visibility == null || (visibility.gameObject.activeInHierarchy && visibility.alpha > 0f));
+        // The target must exist before the camera is enabled: a camera with no target texture
+        // renders straight to the screen.
         if (show) EnsureTarget();
         SetPresenting(show);
+        ReleaseWhenHiddenLong(show);
 
         // Only at full opacity: mid-fade the tube itself is see-through, and a solid black under it
         // would turn the fade into a cut.
         if (backdrop != null) backdrop.enabled = show && (visibility == null || visibility.alpha >= 1f);
+    }
+
+    private void ReleaseWhenHiddenLong(bool show)
+    {
+        if (show || target == null)
+        {
+            hiddenSince = -1f;
+            return;
+        }
+
+        if (hiddenSince < 0f) hiddenSince = Time.unscaledTime;
+        else if (Time.unscaledTime - hiddenSince >= ReleaseDelay)
+        {
+            // The camera and the screen were switched off by SetPresenting on the first hidden frame.
+            ReleaseTarget();
+            hiddenSince = -1f;
+        }
     }
 
     private void SetPresenting(bool on)

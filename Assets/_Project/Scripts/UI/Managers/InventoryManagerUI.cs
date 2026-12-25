@@ -53,6 +53,10 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
     void Awake()
     {
         CreateSingleton(false);
+
+        // In Awake, not with the rest in Start: a capture is never a moment to have the bag open,
+        // so this has to be hooked before anything can raise it.
+        PlayerEvents.OnPlayerCaptured += HandlePlayerCaptured;
     }
 
     void Start()
@@ -68,6 +72,7 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
 
     void OnDestroy()
     {
+        PlayerEvents.OnPlayerCaptured -= HandlePlayerCaptured;
         UnsubscribeFromEvents();
     }
 
@@ -241,6 +246,12 @@ public class InventoryManagerUI : Singleton<InventoryManagerUI>, IModalUI
     {
         itemDetailView?.ShowDetail(item);
     }
+
+    /// <summary>
+    /// Grabbed with the bag open (the inventory does not pause, so the Nemesis can get there):
+    /// shut it at once. Opening is already refused while captured, this covers it being open first.
+    /// </summary>
+    private void HandlePlayerCaptured(PlayerStateManager player) => CloseInventory();
 
     /// <summary>
     /// Drops the selection: no highlighted row, pop-up folded. Called by clicking the

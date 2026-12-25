@@ -108,21 +108,10 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         view.SetButtonsShown(!room.IsLoaded);
     }
 
-    // ESC quits, as the Exit button does: with the room loaded there is no button column, and the
-    // door is behind the player. The keyboard key and not the UI/Exit action: that one is also the
-    // gamepad's Start and B, and neither should quit the game.
-    private void Update()
-    {
-        if (room == null || enteringGameplay || Keyboard.current == null) return;
-        if (!Keyboard.current.escapeKey.wasPressedThisFrame) return;
-
-        // The same ESC closes Settings and the save slots: a press spent there does not quit.
-        if (UIStateManager.Exists &&
-            (UIStateManager.Instance.IsAnyModalOpen || UIStateManager.Instance.ClosedByKeyThisFrame)) return;
-        if (ScreenManager.IsInputLocked) return;
-
-        HandleExit();
-    }
+    // ESC used to quit from here, as the Exit button does — with no confirmation, so a stray press
+    // (or the one meant for a panel that had just closed) closed the game. It does nothing on the
+    // home view now: the sub-menus (Settings, the save slots) are modals and UIStateManager already
+    // closes them with ESC, and quitting stays a deliberate choice of Exit / the room's door.
 
     protected override void OnBeforeClose()
     {
@@ -307,14 +296,23 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
     /// <summary>
     /// A card was clicked: an empty slot ("[ new game ]") starts a new run in it, one with a save
     /// ("[ load game ]") loads it — the level it was saved at, with the run as it was then.
-    /// A file that cannot be read shows as an empty card, and is treated as one.
+    /// A file that cannot be read (corrupt, newer version) is neither: its card shows it as
+    /// unavailable, and nothing starts in it.
     /// </summary>
     private void HandleSlotSelected(int slotIndex)
     {
         if (enteringGameplay) return;
 
-        // Empty, unreadable or resolved (a won run frees its slot, as a lost one does): a new run.
-        if (!SaveGame.TryReadSlot(slotIndex, out SaveData data) || data.resolved)
+        SaveSlotState state = SaveGame.ReadSlotState(slotIndex, out SaveData data);
+        if (state == SaveSlotState.Unreadable)
+        {
+            Debug.LogWarning($"[MainMenuController] Slot {slotIndex} holds a file that cannot be read: " +
+                             "neither loaded nor overwritten.");
+            return;
+        }
+
+        // Empty or resolved (a won run frees its slot, as a lost one does): a new run.
+        if (state == SaveSlotState.Empty || data.resolved)
         {
             Debug.Log($"<color=cyan>[MainMenuController] Slot {slotIndex} is " +
                       $"{(data != null && data.resolved ? "resolved" : "empty")} -> new run.</color>");
@@ -385,8 +383,32 @@ public class MainMenuController : BaseScreenController<MainMenuView,EmptyScreenM
         // Clears every persistent manager (modules, inventory, puzzles, result). New managers
         // opt in by implementing ISessionResettable — see GameSession.
         GameSession.BeginNewSession();
-        afterSessionReset?.Invoke();
+        try
+        {
+            afterSessionReset?.Invoke();
+        }
+        catch (System.Exception e)
+        {
+            // A save that breaks the restore must not leave a closed menu and no level: a black screen.
+            Debug.LogException(e);
+            Debug.LogError("[MainMenuController] The run could not be set up: back to the main menu.");
+            await ReturnToMenuAfterFailedStartAsync();
+            return;
+        }
         screenChannel.RaisePushScreen(sceneLabel);
+    }
+
+    /// <summary>
+    /// The start of a run threw after the menu was closed: the half-applied run is dropped (a second
+    /// session reset) and the menu opens again at home, as on arrival. Nothing on disk is touched.
+    /// </summary>
+    private async UniTask ReturnToMenuAfterFailedStartAsync()
+    {
+        GameSession.BeginNewSession();
+
+        // OnBeforeOpen clears enteringGameplay and optionRunning and builds the room again.
+        await Open();
+        await room.GoToAsync(EMenuView.Home, destroyCancellationToken);
     }
 
     private async UniTask HandleSettings()

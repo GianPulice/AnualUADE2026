@@ -26,6 +26,10 @@ public class MenuPlayerFeed : MonoBehaviour
 
     private static readonly Dictionary<EMenuOption, MenuPlayerFeed> Loaded = new Dictionary<EMenuOption, MenuPlayerFeed>();
 
+    /// <summary>Domain reload may be disabled: drops monitors left over from the previous run.</summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => Loaded.Clear();
+
     [Tooltip("The menu option this monitor stands for: New Game or Load Game.")]
     [SerializeField] private EMenuOption role = EMenuOption.NewGame;
 

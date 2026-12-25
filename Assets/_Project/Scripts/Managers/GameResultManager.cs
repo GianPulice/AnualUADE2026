@@ -20,6 +20,25 @@ public static class GameResultManager
         GameSession.OnNewSessionStarting += ResetSession;
     }
 
+    /// <summary>
+    /// Static state survives leaving Play mode when domain reload is disabled: a result reported in
+    /// the last Play would block the next one, and the events would keep destroyed subscribers.
+    /// SubsystemRegistration runs before AfterAssembliesLoaded, so the hooks static classes add
+    /// there (<see cref="SaveGame"/> on OnRunLost / OnRunWon, <see cref="HookSessionReset"/>) are
+    /// added again after this clear. The presenters register from their scene's OnEnable.
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        OnGameResult = null;
+        OnRunLost = null;
+        OnRunWon = null;
+        OnResultCleared = null;
+        WinPresenter = null;
+        GameOverPresenter = null;
+        ResetSession(); // _resultReported, RetryInPlace, the model.
+    }
+
     ///<summary>
     ///Fired when the game ends or wins. ResultScreenController (Lose/GameOver) and WinController
     ///subscribe to this event and each one filters by the GameState it handles.
@@ -82,12 +101,6 @@ public static class GameResultManager
     }
 
     /// <summary>
-    /// Every module has exploded. Raised before calling this method:
-    /// - OnSaveDeleteRequested so the SaveManager deletes the active slot.
-    /// </summary>
-    public static event Action OnSaveDeleteRequested;
-
-    /// <summary>
     /// The run is lost (Lose or GameOver). Raised the moment the loss is reported, BEFORE any defeat
     /// cinematic, so <see cref="SaveGame"/> deletes the run's save even if the game is closed while
     /// the cinematic plays. Not raised for a win.
@@ -137,8 +150,9 @@ public static class GameResultManager
     /// the defeat does not come from a single module.
     /// </param>
     /// <param name="result">
-    /// The screen the run ends on. Only <see cref="GameState.GameOver"/> deletes the save: a Lose
-    /// offers a Retry, so it has to leave a run to go back to.
+    /// The screen the run ends on: a Lose offers a Retry, a GameOver does not. Both are a loss:
+    /// <see cref="OnRunLost"/> is raised for either, and <see cref="SaveGame"/> deletes the run's save
+    /// (a Retry starts the first level again, in the same slot).
     /// </param>
     public static void ReportGameOver(float time, int resolvedModules, ModuleRuntime cause = null,
                                       GameState result = GameState.GameOver)
@@ -162,8 +176,6 @@ public static class GameResultManager
 
     private static void CommitGameOver(float time, int resolvedModules, GameState result)
     {
-        if (result == GameState.GameOver) OnSaveDeleteRequested?.Invoke();
-
         _model.SetResult(result, time, resolvedModules);
         OnGameResult?.Invoke(_model);
     }

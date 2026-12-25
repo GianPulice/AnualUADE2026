@@ -15,12 +15,20 @@ using UnityEngine;
 ///                      the win screen comes back exactly as before.
 ///   F6                 the <c>DevLevelKeys</c> debug key, any time in Play (editor and dev builds).
 ///
-/// What it does NOT do, on purpose: move the respawn point (a capture in Zona 2 sends the player to
-/// the active <see cref="Checkpoint"/> — put one with a trigger collider around the target and the
-/// arrival activates it like any other; without it the respawn is the last Zona 1 checkpoint, with
-/// the puzzles rolled back to its snapshot), wake or move the Nemesis (the ending leaves it parked
-/// against the gate in Zona 1, its FSM off), open or lock anything, or fade the screen (the escape
-/// cuts hard everywhere, and so does this).
+/// The respawn point: the arrival activates Zona 2's own <see cref="Checkpoint"/> explicitly
+/// (<see cref="arrivalCheckpoint"/>, or else the checkpoint whose trigger collider holds the target),
+/// so a capture in Zona 2 sends the player back to Zona 2. It used to rely on that trigger firing on
+/// the teleport frame alone; without it the respawn was the last Zona 1 checkpoint, with the puzzles
+/// rolled back to its snapshot.
+///
+/// What it does NOT do, on purpose: wake or move the Nemesis (the ending leaves it parked against
+/// the gate in Zona 1, its FSM off), open or lock anything, or fade the screen (the escape cuts hard
+/// everywhere, and so does this).
+///
+/// If the escape's end cannot move the player (no player registered, or still being captured), the
+/// run is not left in the sealed corridor behind the gate with nothing said: the error is logged and
+/// the win goes up the way it did before this handover existed (<see cref="GameResultManager.ReportWin"/>;
+/// the handover has already taken the escape's presenter off, so it commits at once).
 ///
 /// Refuses, with a warning, while the player is inside a hiding spot or being captured: those own
 /// the body and the camera, and a teleport under them leaves both in a state nothing undoes.
@@ -43,6 +51,12 @@ public class Zone2EntryTeleport : MonoBehaviour
              "brought here instead of the win screen. Off: the win screen as always (F6 still " +
              "works). Read when the component is enabled.")]
     [SerializeField] private bool continueAfterEscape = true;
+
+    [Header("Checkpoint")]
+    [Tooltip("The checkpoint the arrival activates (Zona 2's respawn). Empty = the checkpoint whose " +
+             "trigger collider holds the target, found at arrival. Activated explicitly, not left " +
+             "to the trigger: a teleport does not always fire OnTriggerEnter on its frame.")]
+    [SerializeField] private Checkpoint arrivalCheckpoint;
 
     [Header("Save")]
     [Tooltip("The level this entry starts. Arriving through the escape's end saves the run into its " +
@@ -118,8 +132,16 @@ public class Zone2EntryTeleport : MonoBehaviour
             if (saveLevel != null) SaveGame.ReachLevel(saveLevel);
         }
         else
-            Debug.LogWarning($"[{nameof(Zone2EntryTeleport)}] The escape is over but the player " +
-                             "could not be moved: they keep control where the ending left them.", this);
+        {
+            // Behind the gate there is nothing but a sealed corridor: rather than leave the player
+            // there, the run ends the way it did before the handover, on the win screen.
+            Debug.LogError($"[{nameof(Zone2EntryTeleport)}] The escape is over but the player could not " +
+                           $"be moved to '{Target.name}': falling back to the win screen.", this);
+
+            float time = ModuleManager.Exists ? ModuleManager.Instance.SessionTime : 0f;
+            int resolved = ModuleManager.Exists ? ModuleManager.Instance.GetResolvedCount() : 0;
+            GameResultManager.ReportWin(time, resolved);
+        }
     }
 
     /// <summary>
@@ -131,8 +153,42 @@ public class Zone2EntryTeleport : MonoBehaviour
     public bool TeleportNow()
     {
         if (!TeleportPlayer(Target, this)) return false;
+        ActivateArrivalCheckpoint();
         LedgerModel.Discover(destinationZone);
         return true;
+    }
+
+    /// <summary>
+    /// Makes Zona 2's checkpoint the active one, now: the assigned one, else the checkpoint whose
+    /// trigger collider holds the target. A checkpoint activates once only, so an arrival after the
+    /// trigger already fired (or a second F6) changes nothing. Warned when there is none: a capture
+    /// would then send the player back to the last Zona 1 checkpoint.
+    /// </summary>
+    private void ActivateArrivalCheckpoint()
+    {
+        Checkpoint checkpoint = arrivalCheckpoint != null ? arrivalCheckpoint : FindCheckpointAround(Target.position);
+        if (checkpoint == null)
+        {
+            Debug.LogWarning($"[{nameof(Zone2EntryTeleport)}] No checkpoint assigned or around " +
+                             $"'{Target.name}': a capture here respawns at the last active checkpoint.", this);
+            return;
+        }
+
+        checkpoint.Activate();
+    }
+
+    /// <summary>The checkpoint whose enabled trigger collider holds <paramref name="point"/> (lifted to
+    /// the capsule's middle, so a box resting on the floor counts), or null.</summary>
+    private static Checkpoint FindCheckpointAround(Vector3 point)
+    {
+        Vector3 probe = point + Vector3.up * 0.9f;
+        foreach (Checkpoint candidate in FindObjectsByType<Checkpoint>(FindObjectsInactive.Exclude))
+        {
+            if (!candidate.TryGetComponent(out Collider col) || !col.enabled || !col.isTrigger) continue;
+            if (col.bounds.Contains(probe)) return candidate;
+        }
+
+        return null;
     }
 
     /// <summary>

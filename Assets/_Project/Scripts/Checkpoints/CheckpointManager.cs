@@ -104,15 +104,17 @@ public class CheckpointManager : Singleton<CheckpointManager>
     /// Re-read on every registration rather than latched once. A player only registers from its
     /// own Awake, so this fires for a genuinely new player instance — a scene reload or a new
     /// level — and never mid-run: a checkpoint respawn moves the existing player with TeleportTo
-    /// and does not re-register it. Latching would leave this manager (which survives scene loads)
-    /// pointing at the previous level's coordinates.
+    /// and does not re-register it. This manager is scene-scoped (see Awake: it does NOT survive
+    /// scene loads, each level has its own), so the latching concern is only that a player instance
+    /// registering again — a reload of the player's scene — must not leave the old start behind:
+    /// the latest registration is the one that counts.
     /// </summary>
     private void CaptureFallbackSpawn(PlayerStateManager player)
     {
         if (player == null) return;
 
-        // A scene-owned spawn Transform is destroyed by a scene change while this manager lives
-        // on; Unity's null check catches that and the new player's own position takes over.
+        // A spawn Transform that has gone (its object destroyed) fails Unity's null check, and the
+        // player's own position takes over.
         Transform source = playerSpawnPoint != null ? playerSpawnPoint : player.transform;
         fallbackPosition = source.position;
         fallbackRotation = source.rotation;
@@ -196,12 +198,20 @@ public class CheckpointManager : Singleton<CheckpointManager>
             return false;
         }
 
-        if (activeCheckpoint != null)
-        {
-            if (restorePuzzleProgress && activeSnapshot != null && PuzzleStateManager.Exists)
-                PuzzleStateManager.Instance.RestoreSnapshot(activeSnapshot);
+        // Read once, up front: the restore below can complete a hub (a socket re-checks it, see
+        // PuzzleStateManager.RestoreCheckpointSnapshot) and that can activate a newer checkpoint in
+        // the middle of this respawn. The player still goes back to the one it was caught under; the
+        // new one is the respawn point from the next capture on.
+        Checkpoint respawnAt = activeCheckpoint;
 
-            Transform target = activeCheckpoint.RespawnPoint;
+        if (respawnAt != null)
+        {
+            // The checkpoint's rollback, not the save's exact restore: an inserted socket stays
+            // inserted (its item was consumed and a capture does not give it back).
+            if (restorePuzzleProgress && activeSnapshot != null && PuzzleStateManager.Exists)
+                PuzzleStateManager.Instance.RestoreCheckpointSnapshot(activeSnapshot);
+
+            Transform target = respawnAt.RespawnPoint;
             player.TeleportTo(target.position, target.rotation);
         }
         else if (hasFallbackSpawn)
@@ -221,12 +231,15 @@ public class CheckpointManager : Singleton<CheckpointManager>
 
         // Last: clearing IsDisabled is what lets PlayerDisabledState hand control back, and the
         // player must already be at the respawn point by then or it regains control mid-teleport.
+        // This releases the capture's lock only: a lock with an owner (a module explosion's shot, a
+        // reward box opening; PlayerStateManager.SetLock) is not this manager's to drop, and keeps
+        // the player still until its owner lets go.
         player.IsDisabled = false;
 
         // NOTE: null when this was a fallback respawn — there is no Checkpoint object involved.
         // The only listener today (NemesisStateManager) ignores the argument; anything that
         // starts reading it has to handle null.
-        OnRespawned?.Invoke(activeCheckpoint);
+        OnRespawned?.Invoke(respawnAt);
         return true;
     }
 

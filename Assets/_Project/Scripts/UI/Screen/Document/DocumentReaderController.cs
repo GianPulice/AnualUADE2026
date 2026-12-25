@@ -27,6 +27,7 @@ public class DocumentReaderController : BaseScreenController<DocumentReaderView,
 
     private bool isOpen;
     private bool isTransitioning;
+    private bool closeQueued;   // A close requested while the sheet was still fading in.
     private IInteractable openingTarget;
     private bool trackTarget;
 
@@ -195,11 +196,28 @@ public class DocumentReaderController : BaseScreenController<DocumentReaderView,
         isTransitioning = true;
         await Open();
         isTransitioning = false;
+
+        // A close asked for during the fade-in (TAB on the opening frame, walking out of range)
+        // is honoured now instead of being lost, which left the sheet up with nothing to close it.
+        if (closeQueued)
+        {
+            closeQueued = false;
+            CloseSafe().Forget();
+        }
     }
 
     private async UniTaskVoid CloseSafe()
     {
-        if (isTransitioning || !isOpen) return;
+        if (!isOpen) return;
+
+        if (isTransitioning)
+        {
+            // isOpen is set before the fade-in starts and cleared before the fade-out, so only an
+            // opening sheet gets here: the close runs once it has finished opening.
+            closeQueued = true;
+            return;
+        }
+
         isTransitioning = true;
         await Close();
         isTransitioning = false;

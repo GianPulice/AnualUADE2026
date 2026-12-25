@@ -8,12 +8,15 @@ using UnityEngine;
 /// <c>Application.persistentDataPath/Saves/slot_NN.json</c>. Its one job — what goes in a save and
 /// when is <see cref="SaveGame"/>'s.
 ///
-/// Writes are atomic: the JSON goes to a <c>.tmp</c> file first and only replaces the real file once
-/// it is complete, so closing the game (or a crash) mid-write leaves the previous save intact instead
-/// of a half-written one. A leftover <c>.tmp</c> is never read.
+/// Writes are atomic: the JSON goes to a <c>.tmp</c> file first (flushed to disk) and only replaces
+/// the real file once it is complete, so closing the game (or a crash) mid-write leaves the previous
+/// save intact instead of a half-written one. The <c>.tmp</c> is read only when the real file is
+/// missing: the replace fallback (delete, then rename) was cut between its two steps.
 ///
-/// Reads never throw: a missing, unreadable, corrupt or newer-version file reads as "no save" (and
-/// says why in the console), so the menu shows that slot as empty instead of breaking.
+/// Reads never throw, and tell three cases apart (<see cref="SaveSlotState"/>, decided by
+/// <see cref="SaveSlotRules"/>): no save, a save, and a file that is there but cannot be used
+/// (corrupt, newer version). That last one says why in the console and is never treated as an
+/// empty slot, so New Game cannot overwrite it.
 /// </summary>
 public static class SaveFileStore
 {
@@ -48,7 +51,7 @@ public static class SaveFileStore
 
             data.version = SaveData.CurrentVersion;
             data.slotIndex = slotIndex;
-            File.WriteAllText(tempPath, JsonUtility.ToJson(data, true), Utf8NoBom);
+            WriteFlushed(tempPath, JsonUtility.ToJson(data, true));
 
             ReplaceWithTemp(tempPath, path);
             return true;
@@ -56,38 +59,63 @@ public static class SaveFileStore
         catch (Exception e)
         {
             Debug.LogError($"[{nameof(SaveFileStore)}] Could not write slot {slotIndex} to '{path}': {e.Message}");
-            TryDelete(tempPath);
+            // With the real file gone (the replace fallback deleted it and the rename failed) the
+            // .tmp is the only copy of the save: it stays, and the next read takes it.
+            if (File.Exists(path)) TryDelete(tempPath);
             return false;
         }
     }
 
     /// <returns>true only for a complete, valid save of this slot.</returns>
-    public static bool TryRead(int slotIndex, out SaveData data)
+    public static bool TryRead(int slotIndex, out SaveData data) => Read(slotIndex, out data) == SaveSlotState.Readable;
+
+    /// <summary>
+    /// What the slot holds. <paramref name="data"/> is set only for <see cref="SaveSlotState.Readable"/>.
+    /// </summary>
+    public static SaveSlotState Read(int slotIndex, out SaveData data)
     {
         data = null;
-        if (!IsValidSlot(slotIndex)) return false;
+        if (!IsValidSlot(slotIndex)) return SaveSlotState.Empty;
 
         string path = PathFor(slotIndex);
-        if (!File.Exists(path)) return false;
+        string tempPath = path + TempSuffix;
+        SaveFileSource source = SaveSlotRules.PickSource(File.Exists(path), File.Exists(tempPath));
+        if (source == SaveFileSource.None) return SaveSlotState.Empty;
 
+        string readPath = source == SaveFileSource.Main ? path : tempPath;
+        SaveData read = null;
+        bool parsed = false;
+        string problem;
         try
         {
-            SaveData read = JsonUtility.FromJson<SaveData>(File.ReadAllText(path, Utf8NoBom));
-            string problem = Validate(read, slotIndex);
-            if (problem != null)
-            {
-                Debug.LogWarning($"[{nameof(SaveFileStore)}] Slot {slotIndex} ignored ({problem}): '{path}'.");
-                return false;
-            }
-
-            data = read;
-            return true;
+            read = JsonUtility.FromJson<SaveData>(File.ReadAllText(readPath, Utf8NoBom));
+            parsed = read != null;
+            problem = Validate(read, slotIndex);
         }
         catch (Exception e)
         {
-            Debug.LogWarning($"[{nameof(SaveFileStore)}] Slot {slotIndex} could not be read ('{path}'): {e.Message}");
-            return false;
+            problem = e.Message;
         }
+
+        SaveSlotState state = SaveSlotRules.Classify(source, parsed, problem);
+        switch (state)
+        {
+            case SaveSlotState.Readable:
+                if (source == SaveFileSource.Temp)
+                    Debug.LogWarning($"[{nameof(SaveFileStore)}] Slot {slotIndex} has no save file, only its " +
+                                     $"complete .tmp (a replace was cut short): read from '{readPath}'.");
+                data = read;
+                break;
+            case SaveSlotState.Unreadable:
+                Debug.LogWarning($"[{nameof(SaveFileStore)}] Slot {slotIndex} cannot be read ({problem}): kept, " +
+                                 $"shown as unavailable and never taken as empty. '{readPath}'.");
+                break;
+            default:
+                Debug.LogWarning($"[{nameof(SaveFileStore)}] Slot {slotIndex}: only a half-written .tmp ({problem}), " +
+                                 $"a first save cut short. The slot is empty. '{readPath}'.");
+                break;
+        }
+        return state;
     }
 
     /// <returns>false only when a file was there and could not be deleted.</returns>
@@ -103,15 +131,28 @@ public static class SaveFileStore
 
     private static string Validate(SaveData data, int slotIndex)
     {
-        if (data == null) return "empty file";
-        if (data.version < 1 || data.version > SaveData.CurrentVersion) return $"unsupported version {data.version}";
-        if (data.slotIndex != slotIndex) return $"belongs to slot {data.slotIndex}";
-        if (string.IsNullOrWhiteSpace(data.levelId)) return "no level";
-        if (string.IsNullOrWhiteSpace(data.sceneGroupLabel)) return "no scene group";
+        string problem = data == null
+            ? SaveSlotRules.Problem(false, 0, SaveData.CurrentVersion, 0, slotIndex, null, null)
+            : SaveSlotRules.Problem(true, data.version, SaveData.CurrentVersion, data.slotIndex, slotIndex,
+                                    data.levelId, data.sceneGroupLabel);
+        if (problem != null) return problem;
 
         data.modules ??= new System.Collections.Generic.List<SavedModule>();
         data.puzzles ??= new SavedPuzzleState();
         return null;
+    }
+
+    // Flushed through to the disk before the replace: the rename must not publish a file whose
+    // bytes are still in a buffer.
+    private static void WriteFlushed(string path, string text)
+    {
+        using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (StreamWriter writer = new StreamWriter(stream, Utf8NoBom))
+        {
+            writer.Write(text);
+            writer.Flush();
+            stream.Flush(true);
+        }
     }
 
     private static void ReplaceWithTemp(string tempPath, string path)
@@ -129,7 +170,8 @@ public static class SaveFileStore
         catch (Exception e) when (e is PlatformNotSupportedException || e is IOException)
         {
             // Some file systems have no atomic replace. The temp file is complete at this point,
-            // so the window where neither file is the save is a single delete + rename.
+            // so the window where only the .tmp holds the save is a single delete + rename, and a
+            // read in it (or after a crash in it) takes the .tmp.
             File.Delete(path);
             File.Move(tempPath, path);
         }

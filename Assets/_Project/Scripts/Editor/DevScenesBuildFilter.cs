@@ -9,8 +9,9 @@ using UnityEngine;
 ///
 /// They have to stay in the list: <c>SceneLoader</c> loads every scene by name
 /// (<c>SceneManager.LoadSceneAsync</c>), and that only finds scenes that are in Build Settings —
-/// in the editor too. Unticking TestIñaki, TestAlesio, TestFabriScene, TestLevel or NemesisTestbed
-/// would break pressing Play inside them, which is the whole point of having them.
+/// in the editor too. Unticking TestIñaki, TestAlesio, TestAlesioPuzzle2, TestLevel or NemesisTestbed
+/// (the Dev scenes in Build Settings) would break pressing Play inside them, which is the whole point
+/// of having them.
 ///
 /// So they are dropped here instead: the Build and Build and Run buttons get the scene list minus
 /// everything under <c>Assets/_Project/Scenes/Dev/</c>. Nothing else about the build changes.

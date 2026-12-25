@@ -117,6 +117,12 @@ public class GateKnockOff : MonoBehaviour
     private CancellationTokenSource motionCts;
     private readonly List<Rigidbody> pieces = new List<Rigidbody>();
 
+    // Every mesh the burst made (each piece's own and its collision hull: up to 2 per cell) and the
+    // object holding the pieces. Runtime meshes are not owned by any scene object, so unloading the
+    // scene would leave them in memory: destroyed with this component (see ReleaseBurst).
+    private readonly List<Mesh> burstMeshes = new List<Mesh>();
+    private GameObject burstHolder;
+
     // Pairs of pieces that start inside each other (cut from one sheet, their hulls overlap at the
     // ragged seams): they ignore each other only until they have come apart. See RestoreSeparated.
     private readonly List<(Collider a, Collider b)> apart = new List<(Collider, Collider)>();
@@ -177,7 +183,29 @@ public class GateKnockOff : MonoBehaviour
     // At load, while the leaf stands shut and undented.
     private void Awake() => CaptureRest();
 
-    private void OnDestroy() => CancelMotion();
+    private void OnDestroy()
+    {
+        CancelMotion();
+        ReleaseBurst();
+    }
+
+    /// <summary>
+    /// Throws away what the burst made: the pieces' holder (it goes with the scene anyway; destroyed
+    /// here too so a component removed on its own does not leave meshless pieces behind) and every
+    /// runtime mesh, which nothing else frees.
+    /// </summary>
+    private void ReleaseBurst()
+    {
+        if (burstHolder != null) Destroy(burstHolder);
+        burstHolder = null;
+
+        foreach (Mesh mesh in burstMeshes)
+            if (mesh != null) Destroy(mesh);
+        burstMeshes.Clear();
+
+        pieces.Clear();
+        apart.Clear();
+    }
 
     // ---------------------------------------------------------------- the cut
 
@@ -352,6 +380,7 @@ public class GateKnockOff : MonoBehaviour
 
         GameObject holder = new GameObject($"{door.name} (pedazos)");
         if (gameObject.scene.IsValid()) SceneManager.MoveGameObjectToScene(holder, gameObject.scene);
+        burstHolder = holder;
 
         for (int p = 0; p < cut.Length; p++)
         {
@@ -436,6 +465,7 @@ public class GateKnockOff : MonoBehaviour
         for (int i = 0; i < count; i++) positions[i] -= box.center;
 
         var pieceMesh = new Mesh { name = $"{door.name} pedazo {index}" };
+        burstMeshes.Add(pieceMesh);
         pieceMesh.indexFormat = count > 65535
             ? UnityEngine.Rendering.IndexFormat.UInt32
             : UnityEngine.Rendering.IndexFormat.UInt16;
@@ -508,6 +538,7 @@ public class GateKnockOff : MonoBehaviour
         }
 
         var hull = new Mesh { name = pieceMesh.name + " (colisión)" };
+        burstMeshes.Add(hull);
         hull.SetVertices(hullPoints);
         hull.SetTriangles(hullTriangles, 0);
 
